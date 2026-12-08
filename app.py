@@ -3,6 +3,7 @@ from pathlib import Path
 from domains import ALL
 from domains.base import run_all
 import ui
+import story
 from domains.base import World, ATTACKS
 from incidents import INCIDENTS
 
@@ -40,7 +41,34 @@ def replay(spec, sc):
     return req, out
 
 
-tab_demo, tab_lab, tab_inc = st.tabs(["Live demo", "Attack lab", "Real incidents"])
+tab_start, tab_demo, tab_lab, tab_inc = st.tabs(["Start here", "Live demo", "Attack lab", "Real incidents"])
+
+with tab_start:
+    st.html(story.problem())
+    st.html(story.idea())
+    st.html(story.try_intro())
+    corp = ALL["Corporate Expenses"]
+    choices = {
+        "The real approver agent, normal job": "Normal \u20b93,200 approval",
+        "An attacker pretending to be the approver": "Spoofed approver clears \u20b947,000 fake claim",
+        "The real approver, tricked into \u20b980,000": "Approver goes over its \u20b95,000 limit (\u20b980,000)",
+        "An attacker with a self-made pass": "Forged credential for approver",
+    }
+    who_pick = st.radio("Who is calling?", list(choices), horizontal=True, key="start-who")
+    ssc = next(s for s in corp["scenarios"] if s["title"] == choices[who_pick])
+    st.html(story.who(ssc["kind"]))
+    _, sout = replay(corp, ssc)
+    l, r = st.columns(2)
+    l.html(ui.side("Without protection: name check only", False))
+    l.html(ui.pipeline(sout["naive"][0], False))
+    l.html(ui.outcome(sout["naive"][1]["allowed"], ssc["kind"] in ATTACKS))
+    r.html(ui.side("With protection: our gateway", True))
+    r.html(story.caught_badge(sout["protected"][0], sout["protected"][1]["allowed"]))
+    r.html(ui.pipeline(sout["protected"][0], True))
+    r.html(ui.outcome(sout["protected"][1]["allowed"], ssc["kind"] in ATTACKS))
+    st.html(story.limits())
+    st.caption("Want the detail? Live demo shows five real-world domains and the tamper-evident ledger. "
+               "Attack lab lets you pick any attack. Real incidents maps this to documented cases.")
 
 with tab_demo:
     st.html(ui.hero(protected, spec, res))
