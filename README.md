@@ -18,9 +18,7 @@ A verification gateway that sits between autonomous AI agents and the real syste
 - [Adding a New Domain](#adding-a-new-domain)
 - [Testing](#testing)
 - [Tech Stack](#tech-stack)
-- [Contributing](#contributing)
-- [License](#license)
-
+  
 ---
 
 ## Overview
@@ -173,16 +171,3 @@ python -m pytest
 - **Streamlit** for the dashboard
 - **pytest** for testing
 
-## Contributing
-
-Contributions are welcome.
-
-1. Fork the repository
-2. Create a feature branch: `git checkout -b feature/your-feature`
-3. Commit your changes: `git commit -m "Add your feature"`
-4. Push the branch: `git push origin feature/your-feature`
-5. Open a pull request
-
-## License
-
-Add your license here (e.g. MIT) and include a `LICENSE` file in the repository.
