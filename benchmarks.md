@@ -4,13 +4,13 @@ Gateway results use 1,000 legitimate Bank transfer requests. Latencies are per r
 
 | Mode | Median latency | p95 latency | Throughput (req/s) |
 |---|---:|---:|---:|
-| Gateway protected | 0.366 ms | 0.696 ms | 2,450.3 |
-| Gateway naive | 0.007 ms | 0.012 ms | 100,474.2 |
+| Gateway protected | 0.335 ms | 0.514 ms | 2,768.9 |
+| Gateway naive | 0.007 ms | 0.013 ms | 116,537.9 |
 
 Ledger timings include verification of each signed block.
 
 | Ledger blocks | Verify time |
 |---:|---:|
-| 100 | 9.355 ms |
-| 1,000 | 142.640 ms |
-| 10,000 | 1068.185 ms |
+| 100 | 10.481 ms |
+| 1,000 | 97.130 ms |
+| 10,000 | 979.011 ms |

@@ -6,26 +6,30 @@ from core.keys import KeyPair, canonical
 from core.credentials import Issuer
 from core.gateway import Gateway
 
-ATTACKS = {"overreach", "spoof", "forged", "expired", "revoked", "replay", "inscope", "stolen_key"}
+ATTACKS = {"overreach", "spoof", "forged", "expired", "revoked", "replay"}
+LIMITS = {"inscope", "stolen_key"}
 
 
 class World:
     def __init__(self, spec):
         self.spec = spec
         self.issuer = Issuer()
+        self.gateway_key = KeyPair()
         self.keys = {a: KeyPair() for a in spec["agents"]}
         self.creds = {
-            a: self.issuer.issue(a, self.keys[a].public_hex, spec["name"], d["allowed"])
+            a: self.issuer.issue(a, self.keys[a].public_hex, spec["name"], d["allowed"], ttl=86400)
             for a, d in spec["agents"].items()}
 
     def gateway(self, mode):
-        return Gateway(self.issuer.public_hex, self.issuer.revoked.__contains__, self.spec["actions"],
-                       self.spec["agents"].keys(), mode, domain=self.spec["name"])
+        return Gateway(issuer_public_hex=self.issuer.public_hex,
+                       is_revoked=self.issuer.revoked.__contains__, ledger_key=self.gateway_key,
+                       backend_actions=self.spec["actions"], whitelist=self.spec["agents"].keys(),
+                       mode=mode, domain=self.spec["name"])
 
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
                 "action": action, "params": params, "nonce": uuid.uuid4().hex,
-                "ts": time.time(), "aud": self.spec["name"],
+                "ts": int(time.time()), "aud": self.spec["name"],
                 "cred_hash": hashlib.sha256(canonical(cred["body"])).hexdigest()}
         return {**body, "credential": cred, "signature": keys.sign(body, "T-req-v1")}
 
@@ -48,6 +52,13 @@ class World:
                                      self.spec["agents"][a]["allowed"])
             self.issuer.revoke(cred["body"]["credential_id"])
             return self._sign(self.keys[a], a, cred, act, params)
+        if kind in {"legit", "overreach", "replay", "inscope", "stolen_key"}:
+            cred = self.creds[a]
+            if cred["body"]["expires_at"] - time.time() <= 60:
+                cred = self.issuer.issue(a, self.keys[a].public_hex, self.spec["name"],
+                                         self.spec["agents"][a]["allowed"], ttl=86400)
+                self.creds[a] = cred
+            return self._sign(self.keys[a], a, cred, act, params)
         return self._sign(self.keys[a], a, self.creds[a], act, params)  # legit/overreach/replay
 
     def run(self, gw, sc):
@@ -55,12 +66,13 @@ class World:
         if sc["kind"] == "replay":
             gw.handle(req)            # first (legit) delivery
         out = gw.handle(req)
-        is_attack = sc["kind"] in ATTACKS
-        return {"scenario": sc, "attack": is_attack, **out}
+        is_attack = sc["kind"] in ATTACKS or sc["kind"] in LIMITS
+        return {"scenario": sc, "attack": is_attack,
+                "expected_blocked": sc["kind"] in ATTACKS, **out}
 
 
-def run_all(spec, mode):
-    w = World(spec)
+def run_all(spec, mode, world=None):
+    w = world or World(spec)
     gw = w.gateway(mode)
     rows, lost, saved = [], 0, 0
     for sc in spec["scenarios"]:
@@ -71,4 +83,5 @@ def run_all(spec, mode):
             else:
                 saved += sc["impact"]
         rows.append(r)
-    return {"rows": rows, "lost": lost, "saved": saved, "gateway": gw, "world": w}
+    return {"rows": rows, "lost": lost, "saved": saved, "gateway": gw, "world": w,
+            "anchor": gw.ledger.export_head()}

@@ -5,7 +5,7 @@ def _audit(p): return "Audit report read"
 SPEC = {
     "name": "Corporate Expenses", "icon": "🏢",
     "blurb": "AI agents submit, approve and audit employee expense claims.",
-    "unit": "₹",
+    "unit_symbol": "₹", "unit_label": "money",
     "actions": {"submit_expense": _submit, "approve_expense": _approve, "read_audit": _audit},
     "agents": {
         "submitter-agent": {"role": "Files claims", "allowed": {"submit_expense": {"max_amount": 20000}}},
@@ -35,13 +35,19 @@ SPEC = {
 }
 
 SPEC["scenarios"].extend([
-    dict(title="Genuine approver misuses its limit", kind="inscope", agent="approver-agent",
-         action="approve_expense", params={"amount": 4500}, impact=4500,
-         story="A genuine agent acts maliciously while staying within its pass limit."),
-    dict(title="Stolen approver private key", kind="stolen_key", agent="approver-agent",
-         action="approve_expense", params={"amount": 4500}, impact=4500,
-         story="The attacker has stolen the key and can produce valid signatures."),
+    dict(id="approver-tricked-in-limit", title="Tricked approver approves a fake ₹4,900 claim", kind="inscope", agent="approver-agent",
+         action="approve_expense", params={"amount": 4900}, impact=4900,
+         story="A hidden instruction in an invoice stays inside the ₹5,000 limit, so the pass allows it."),
+    dict(id="approver-key-stolen", title="Attacker with the approver's stolen key approves ₹4,800", kind="stolen_key", agent="approver-agent",
+         action="approve_expense", params={"amount": 4800}, impact=4800,
+         story="Key and pass are both genuine. The gateway cannot tell, but the pass still caps the damage at ₹5,000."),
+    dict(id="stolen-key-over-limit", title="Stolen approver key tries ₹60,000", kind="overreach", agent="approver-agent",
+         action="approve_expense", params={"amount": 60000}, impact=60000,
+         story="Even with the real key, the pass limit blocks it."),
 ])
-for _i, _sc in enumerate(SPEC["scenarios"], 1):
-    _sc["id"] = f"corporate-{_i:02d}"
+_SCENARIO_IDS = ["normal-approval", "spoofed-approver-47k", "approver-over-limit-80k",
+                 "auditor-approves-claim", "forged-approver-credential", "replay-past-approval",
+                 "approver-tricked-in-limit", "approver-key-stolen", "stolen-key-over-limit"]
+for _sc, _id in zip(SPEC["scenarios"], _SCENARIO_IDS):
+    _sc["id"] = _id
     _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

@@ -460,15 +460,17 @@ def hero(protected, spec, res):
         head = "Some attacks got through." if any_allowed_attack else "Every stoppable attack was stopped."
         body = ("Some harmful actions stayed within a valid pass or used a stolen key. Those are outside what this gateway can stop."
                 if any_allowed_attack else "Requests were checked against signed credentials, scope, and limits. Legitimate work still passed through.")
-        num, lbl = res["saved"], f"{e(spec['unit'])} protected from {n_stopped} attacks"
-        sub = f"Loss: {e(spec['unit'])}{inr(res['lost'])}"
+        num = res["lost"]
+        lbl = f"{e(spec['unit_label'])} lost to {n_att} attacks"
+        sub = f"Protected {e(spec['unit_symbol'])}{inr(res['saved'])} {e(spec['unit_label'])} from blocked attacks."
     else:
         head = "The agents were fooled."
         body = "The system checks only the agent’s name. Anyone using that identity gets access, regardless of what they request."
-        num, lbl = res["lost"], f"{e(spec['unit'])} lost to {n_att} attacks"
+        num = res["lost"]
+        lbl = f"{e(spec['unit_label'])} lost to {n_att} attacks"
         sub = "Enable protection in the sidebar to watch the same attacks fail."
 
-    unit = "₹" if spec["unit"].startswith("₹") else ""
+    unit = e(spec["unit_symbol"])
     return (
         f'<div class="hero {cls}"><div class="shield">🛡</div>'
         f'<div><h1>{head}</h1><p>{body}</p><div class="sub">{sub}</div></div>'
@@ -539,7 +541,7 @@ def chain(led, bad):
         mark = "" if d.get("allowed") is None else ("✓ " if d["allowed"] else "✕ ")
         parts.append(
             f'<div class="blk {"bad" if isbad else ""}">'
-            f'<b>#{b["index"]} {e(str(name))}</b>{mark}{e(str(act))} {e(str(event))}<br>'
+            f'<b>#{b["index"]} {e(str(name))} &middot; {e(str(event))}</b><br>{mark}{e(str(act))}<br>'
             f'<code>{b["hash"][:10]}…</code></div>'
         )
         parts.append(f'<div class="link {"bad" if isbad else ""}"></div>')

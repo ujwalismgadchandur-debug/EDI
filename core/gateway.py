@@ -7,6 +7,7 @@ import math
 import hashlib
 import threading
 import time
+from collections import deque
 from .keys import KeyPair, verify, canonical
 from .credentials import credential_signature_valid
 from .ledger import Ledger
@@ -21,14 +22,14 @@ class Gateway:
             raw = b"invalid-json-params"
         return hashlib.sha256(raw).hexdigest()
 
-    def __init__(self, issuer_public_hex, is_revoked, backend_actions, whitelist, mode="protected", domain=""):
+    def __init__(self, issuer_public_hex, is_revoked, ledger_key, backend_actions, whitelist, mode="protected", domain=""):
         self.issuer_public_hex = issuer_public_hex
         self.is_revoked = is_revoked
         self.actions = dict(backend_actions)
         self.whitelist = set(whitelist)
         self.mode = mode
         self.domain = domain
-        self.ledger_key = KeyPair()
+        self.ledger_key = ledger_key
         self.ledger = Ledger(self.ledger_key)
         self.plain_log = []
         self.seen_nonces = {}
@@ -95,13 +96,10 @@ class Gateway:
             for ck, cv in constraints.items():
                 if not isinstance(ck, str):
                     return "unknown constraint kind"
-                kind, sep, param = ck.partition("_")
                 if ck == "max_calls_per_minute":
-                    with self.nonce_lock:
-                        times = [t for t in self._call_times.get(body["credential_id"], []) if time.time() - t < 60]
-                    if len(times) >= cv:
-                        return "max_calls_per_minute exceeded"
+                    # Reserved request-rate constraint: enforced atomically in handle().
                     continue
+                kind, sep, param = ck.partition("_")
                 if not sep or kind not in ("max", "min") or not param:
                     return f"unknown constraint kind: {ck}"
                 if param not in req["params"]:
@@ -153,8 +151,11 @@ class Gateway:
         now = time.time()
         with self.nonce_lock:
             self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if now - v <= 60}
-            self._call_times = {k: [t for t in v if now - t < 60]
-                                for k, v in self._call_times.items() if any(now - t < 60 for t in v)}
+            for cid, timestamps in list(self._call_times.items()):
+                while timestamps and now - timestamps[0] >= 60:
+                    timestamps.popleft()
+                if not timestamps:
+                    del self._call_times[cid]
         safe = req if isinstance(req, dict) else {}
         agent, action, params = safe.get("agent_id"), safe.get("action"), safe.get("params")
         if not isinstance(agent, str): agent = ""
@@ -177,12 +178,14 @@ class Gateway:
                             body = safe["credential"]["body"]
                             constraints = body["allowed_actions"].get(action, {})
                             cap = constraints.get("max_calls_per_minute") if isinstance(constraints, dict) else None
-                            calls = self._call_times.get(body["credential_id"], [])
-                            if cap is not None and len(calls) >= cap:
+                            if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
+                                ok, reason, key = False, "invalid max_calls_per_minute constraint", "limits"
+                            calls = self._call_times.setdefault(body["credential_id"], deque())
+                            if ok and cap is not None and len(calls) >= cap:
                                 ok, reason, key = False, "max_calls_per_minute exceeded", "limits"
-                            else:
+                            if ok:
                                 self.seen_nonces[pair] = now
-                                self._call_times.setdefault(body["credential_id"], []).append(now)
+                                calls.append(now)
                     if not ok:
                         raise RuntimeError("request rejected by atomic replay or call limit")
                 if self.mode == "protected":
@@ -198,7 +201,7 @@ class Gateway:
             if ok and self.mode == "protected":
                 self.ledger.append({"event": "outcome", "agent": agent, "action": action,
                                     "allowed": True, "reason": "success"})
-        entry = {"event": "denial" if not ok else "outcome", "agent": agent, "action": action,
+        entry = {"event": "denied" if not ok else "outcome", "agent": agent, "action": action,
                  "params_hash": self._params_hash(params), "allowed": ok, "reason": reason}
         if self.mode == "protected":
             if not ok and key != "backend": self.ledger.append(entry)

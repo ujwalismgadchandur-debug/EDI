@@ -4,11 +4,18 @@ from domains import ALL
 from domains.base import run_all
 import ui
 import story
-from domains.base import World, ATTACKS
+from domains.base import World, ATTACKS, LIMITS
 from incidents import INCIDENTS
 
 st.set_page_config(page_title="Trusted Agent Identity", page_icon="🔐", layout="wide")
 st.html(ui.CSS)
+
+
+def session_world(domain_name):
+    worlds = st.session_state.setdefault("worlds", {})
+    if domain_name not in worlds:
+        worlds[domain_name] = World(ALL[domain_name])
+    return worlds[domain_name]
 
 with st.sidebar:
     st.html(ui.BRAND)
@@ -24,17 +31,19 @@ mode = "protected" if protected else "naive"
 key = f"{domain}-{mode}"
 if st.session_state.get("key") != key or rerun:
     st.session_state.key = key
-    st.session_state.res = run_all(spec, mode)
-    st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head() if mode == "protected" else None
+    st.session_state.res = run_all(spec, mode, world=session_world(domain))
 res = st.session_state.res
 
 
-@st.cache_resource(show_spinner=False)
 def replay(domain_name, scenario_id):
     """Run one scenario through both gateways with the same request."""
+    replay_cache = st.session_state.setdefault("replay_cache", {})
+    cache_key = (domain_name, scenario_id)
+    if cache_key in replay_cache:
+        return replay_cache[cache_key]
     spec = ALL[domain_name]
     sc = next(s for s in spec["scenarios"] if s["id"] == scenario_id)
-    w = World(spec)
+    w = session_world(domain_name)
     req = w.build_request(sc)
     out = {}
     for m in ("naive", "protected"):
@@ -46,7 +55,8 @@ def replay(domain_name, scenario_id):
             gw.handle(dict(req))
             trace = gw.trace(req)
         out[m] = (trace, gw.handle(dict(req)))
-    return req, out
+    replay_cache[cache_key] = (req, out)
+    return replay_cache[cache_key]
 
 
 tab_start, tab_demo, tab_lab, tab_inc = st.tabs(["Start here", "Live demo", "Attack lab", "Real incidents"])
@@ -57,23 +67,23 @@ with tab_start:
     st.html(story.try_intro())
     corp = ALL["Corporate Expenses"]
     choices = {
-        "The real approver agent, normal job": "Normal \u20b93,200 approval",
-        "An attacker pretending to be the approver": "Spoofed approver clears \u20b947,000 fake claim",
-        "The real approver, tricked into \u20b980,000": "Approver goes over its \u20b95,000 limit (\u20b980,000)",
-        "An attacker with a self-made pass": "Forged credential for approver",
+        "The real approver agent, normal job": "normal-approval",
+        "An attacker pretending to be the approver": "spoofed-approver-47k",
+        "The real approver, tricked into \u20b980,000": "approver-over-limit-80k",
+        "An attacker with a self-made pass": "forged-approver-credential",
     }
     who_pick = st.radio("Who is calling?", list(choices), horizontal=True, key="start-who")
-    ssc = next(s for s in corp["scenarios"] if s["title"] == choices[who_pick])
+    ssc = next(s for s in corp["scenarios"] if s["id"] == choices[who_pick])
     st.html(story.who(ssc["kind"]))
     _, sout = replay("Corporate Expenses", ssc["id"])
     l, r = st.columns(2)
     l.html(ui.side("Without protection: name check only", False))
     l.html(ui.pipeline(sout["naive"][0], False))
-    l.html(ui.outcome(sout["naive"][1]["allowed"], ssc["kind"] in ATTACKS))
+    l.html(ui.outcome(sout["naive"][1]["allowed"], ssc["kind"] in ATTACKS | LIMITS))
     r.html(ui.side("With protection: our gateway", True))
     r.html(story.caught_badge(sout["protected"][0], sout["protected"][1]["allowed"]))
     r.html(ui.pipeline(sout["protected"][0], True))
-    r.html(ui.outcome(sout["protected"][1]["allowed"], ssc["kind"] in ATTACKS))
+    r.html(ui.outcome(sout["protected"][1]["allowed"], ssc["kind"] in ATTACKS | LIMITS))
     st.html(story.limits())
     st.caption("Want the detail? Live demo shows five real-world domains and the tamper-evident ledger. "
                "Attack lab lets you pick any attack. Real incidents maps this to documented cases.")
@@ -90,9 +100,11 @@ with tab_demo:
     st.markdown("### Inside the gateway")
     st.write("Pick a request and see the checks the gateway runs on it, in order, and the data behind them.")
     st.html(ui.strip(protected))
-    titles = [r["scenario"]["title"] for r in res["rows"]]
-    pick = st.selectbox("Request to inspect", titles, key=f"pick-{domain}")
-    sc = next(r["scenario"] for r in res["rows"] if r["scenario"]["title"] == pick)
+    scenario_ids = [r["scenario"]["id"] for r in res["rows"]]
+    pick = st.selectbox("Request to inspect", scenario_ids,
+                        format_func=lambda sid: next(r["scenario"]["title"] for r in res["rows"] if r["scenario"]["id"] == sid),
+                        key=f"pick-{domain}")
+    sc = next(r["scenario"] for r in res["rows"] if r["scenario"]["id"] == pick)
     w = res["world"]
     gw2 = w.gateway(mode)
     req = w.build_request(sc)
@@ -105,8 +117,9 @@ with tab_demo:
     st.markdown("### Audit ledger")
     if protected:
         led = res["gateway"].ledger
-        anchor = st.session_state.get("anchored_head")
-        bad = led.verify(expected_head=anchor) if anchor else led.verify()
+        anchor = res.get("anchor")
+        expected_head = (anchor["index"], anchor["hash"]) if anchor else None
+        bad = led.verify(expected_head=expected_head) if expected_head else led.verify()
         if bad is None:
             st.success("Chain verified. No entry has been changed.")
         else:
@@ -123,8 +136,7 @@ with tab_demo:
             del led.blocks[max(1, len(led.blocks) - 2):]
             st.rerun()
         if b4.button("Restore ledger"):
-            st.session_state.res = run_all(spec, mode)
-            st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head()
+            st.session_state.res = run_all(spec, mode, world=session_world(domain))
             st.rerun()
     else:
         st.info("Without protection the log is a plain list anyone can edit without trace. Turn protection on to see the ledger.")
@@ -135,9 +147,11 @@ with tab_lab:
     c1, c2 = st.columns(2)
     lab_domain = c1.selectbox("Domain", list(ALL), key="lab-domain", format_func=lambda n: f"{ALL[n]['icon']} {n}")
     lspec = ALL[lab_domain]
-    attacks = [s for s in lspec["scenarios"] if s["kind"] in ATTACKS]
-    lab_title = c2.selectbox("Attack", [s["title"] for s in attacks], key=f"lab-sc-{lab_domain}")
-    lsc = next(s for s in attacks if s["title"] == lab_title)
+    attacks = [s for s in lspec["scenarios"] if s["kind"] in (ATTACKS | LIMITS)]
+    lab_id = c2.selectbox("Attack", [s["id"] for s in attacks],
+                          format_func=lambda sid: next(s["title"] for s in attacks if s["id"] == sid),
+                          key=f"lab-sc-{lab_domain}")
+    lsc = next(s for s in attacks if s["id"] == lab_id)
     st.html(ui.attack_steps(lsc["kind"]))
     st.caption(f"Attack type: {ui.KIND_NAME[lsc['kind']]}. {lsc['story']}")
     lreq, lout = replay(lab_domain, lsc["id"])

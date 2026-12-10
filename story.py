@@ -87,6 +87,8 @@ WHO = {
     "overreach": "The real approver agent, with its genuine pass and key, has been tricked by a hidden instruction in an invoice into approving ₹80,000. Its pass only allows ₹5,000.",
     "forged": "An attacker makes up their own pass that allows everything, signs it themselves, and sends it under the approver agent's name.",
     "replay": "An attacker records a genuine approval and sends the exact same message again.",
+    "inscope": "A genuine agent follows a harmful instruction while staying within the exact limits on its signed pass.",
+    "stolen_key": "An attacker has stolen the agent's private key and can create valid signatures until the pass is revoked.",
 }
 
 CHECK1 = {"issuer", "owner", "sig"}

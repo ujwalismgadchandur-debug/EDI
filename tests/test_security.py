@@ -1,5 +1,6 @@
 import copy
 import threading
+import time
 
 import pytest
 
@@ -73,6 +74,34 @@ def test_stale_request_denied():
     assert world.gateway("protected").handle(req)["key"] == "replay"
 
 
+def test_demo_credentials_refresh_before_expiry_and_requests_use_integer_ts():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    world.creds[agent] = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank",
+                                            world.spec["agents"][agent]["allowed"], ttl=30)
+    req = world.build_request(scenario)
+    assert isinstance(req["ts"], int)
+    assert req["credential"]["body"]["expires_at"] - time.time() > 86000
+
+
+def test_reserved_rate_limit_counts_only_requests_that_pass_checks():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank",
+                              {"transfer": {"max_amount": 50000, "max_calls_per_minute": 1}})
+    gw = world.gateway("protected")
+    bad = world._sign(world.keys[agent], agent, cred, "read_kyc", {"customer": "C-1"})
+    assert gw.handle(bad)["key"] == "scope"
+    good1 = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 100, "to": "A"})
+    assert gw.handle(good1)["allowed"]
+    good2 = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 100, "to": "B"})
+    trace = gw.trace(good2)
+    assert next(step for step in trace if step["key"] == "limits")["ok"] is True
+    assert gw.handle(good2)["key"] == "limits"
+
+
 def test_not_before_skew_boundary(monkeypatch):
     monkeypatch.setattr("core.gateway.time.time", lambda: 1000.0)
     world = World(ALL["Bank"])
@@ -130,12 +159,11 @@ def test_revoked_after_first_success_and_backend_exception():
 
 
 def test_cross_domain_credential_denied():
-    world = World(ALL["Bank"])
-    scenario = ALL["Bank"]["scenarios"][0]
-    agent = scenario["agent"]
-    wrong = world.issuer.issue(agent, world.keys[agent].public_hex, "Other", world.creds[agent]["body"]["allowed_actions"])
-    req = world._sign(world.keys[agent], agent, wrong, scenario["action"], scenario["params"])
-    assert world.gateway("protected").handle(req)["key"] == "domain"
+    bank = World(ALL["Bank"])
+    hospital = World(ALL["Hospital"])
+    hospital.issuer = bank.issuer
+    req = bank.build_request(ALL["Bank"]["scenarios"][0])
+    assert hospital.gateway("protected").handle(req)["key"] == "domain"
 
 
 def test_unknown_constraint_kind_denied():

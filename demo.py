@@ -14,9 +14,10 @@ def main():
                 sc = r["scenario"]
                 tag = "ALLOWED" if r["allowed"] else "BLOCKED"
                 print(f"    {tag:8} {sc['title']:55} -> {r['reason']}")
-            print(f"    attacks that got through: loss = {res['lost']:,} {spec['unit']} | "
-                  f"blocked: {res['saved']:,}")
-            tot[mode] += res["lost"] if spec["unit"].startswith("₹") else 0
+            print(f"    attacks that got through: loss = {spec['unit_symbol']}{res['lost']:,} "
+                  f"{spec['unit_label']} | blocked: {spec['unit_symbol']}{res['saved']:,} {spec['unit_label']}")
+            if spec["unit_symbol"] == "₹":
+                tot[mode] += res["lost"]
     print(f"\nTotal ₹ loss  without protection: ₹{tot['naive']:,}  |  with protection: ₹{tot['protected']:,}")
 
     res = run_all(ALL["Corporate Expenses"], "protected")
