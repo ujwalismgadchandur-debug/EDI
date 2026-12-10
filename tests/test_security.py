@@ -6,6 +6,7 @@ import pytest
 
 from core.keys import KeyPair, canonical
 from core.ledger import Ledger, verify_anchor
+from core.gateway import FRESHNESS_WINDOW
 from domains import ALL
 from domains.base import World
 
@@ -72,6 +73,26 @@ def test_stale_request_denied():
     body = {k: req[k] for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
     req["signature"] = world.keys[agent].sign(body, "T-req-v1")
     assert world.gateway("protected").handle(req)["key"] == "replay"
+
+
+def test_future_timestamp_remains_replay_until_stale(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr("core.gateway.time.time", lambda: now[0])
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    req = world.build_request(scenario)
+    req["ts"] = int(now[0]) + FRESHNESS_WINDOW - 5
+    signed = {k: req[k] for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
+    req["signature"] = world.keys[scenario["agent"]].sign(signed, "T-req-v1")
+    gw = world.gateway("protected")
+    assert gw.handle(req)["allowed"]
+    for offset in (61, 100, 115):
+        now[0] = 1000.0 + offset
+        replayed = gw.handle(req)
+        assert replayed["key"] == "replay" and "replayed" in replayed["reason"]
+    now[0] = 1121.0
+    stale = gw.handle(req)
+    assert stale["key"] == "replay" and "freshness window" in stale["reason"]
 
 
 def test_demo_credentials_refresh_before_expiry_and_requests_use_integer_ts():

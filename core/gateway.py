@@ -12,6 +12,8 @@ from .keys import KeyPair, verify, canonical
 from .credentials import credential_signature_valid
 from .ledger import Ledger
 
+FRESHNESS_WINDOW = 60
+
 
 class Gateway:
     @staticmethod
@@ -125,7 +127,7 @@ class Gateway:
             "sig": lambda: None if verify(body["public_key"], signed, req["signature"], "T-req-v1") and req["cred_hash"] == hashlib.sha256(canonical(body)).hexdigest() else "request signature does not match agent key or credential body (impersonation)",
             "scope": lambda: None if req["action"] in body["allowed_actions"] and req["action"] in self.actions else f"action '{req['action']}' outside granted scope or backend unavailable",
             "limits": limits,
-            "replay": lambda: "request audience does not match gateway domain" if req["aud"] != self.domain else ("request timestamp outside freshness window" if abs(time.time() - req["ts"]) > 60 else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None)),
+            "replay": lambda: "request audience does not match gateway domain" if req["aud"] != self.domain else ("request timestamp outside freshness window" if abs(time.time() - req["ts"]) > FRESHNESS_WINDOW else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None)),
         }
         out, failed = [], False
         for key, q in self.STEPS:
@@ -150,7 +152,8 @@ class Gateway:
     def handle(self, req):
         now = time.time()
         with self.nonce_lock:
-            self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if now - v <= 60}
+            self.seen_nonces = {k: v for k, v in self.seen_nonces.items()
+                                if now - v <= 2 * FRESHNESS_WINDOW + 5}
             for cid, timestamps in list(self._call_times.items()):
                 while timestamps and now - timestamps[0] >= 60:
                     timestamps.popleft()
