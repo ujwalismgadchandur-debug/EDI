@@ -137,11 +137,15 @@ The current benchmark snapshot reports the following local measurements. See [be
 
 | Measurement | Result |
 |---|---:|
-| Protected gateway median latency | 0.335 ms/request |
-| Protected gateway p95 latency | 0.514 ms/request |
-| Protected gateway throughput | 2,768.9 requests/second |
-| Naive gateway median latency | 0.007 ms/request |
-| Ledger verification, 10,000 blocks | 979.011 ms |
+| Protected gateway median latency | 0.351 ms/request |
+| Protected gateway p95 latency | 0.470 ms/request |
+| Protected gateway throughput | 2,767.2 requests/second |
+| Naive gateway median latency | 0.012 ms/request |
+| Ledger verification, 10,000 blocks | 930.024 ms |
+| Ledger append throughput | 25,674.2 blocks/second |
+| File anchor median publish | 0.567 ms |
+| Persistent ledger load and constructor verification, 10,000 blocks | 962.591 ms |
+| Persistent ledger standalone verification, 10,000 blocks | 938.874 ms |
 
 Scenario impact figures shown in the dashboard and CLI are **illustrative assumptions**, not measured financial losses. Hospital harm/fine estimates are reported separately and are not combined with monetary totals.
 
