@@ -1,6 +1,8 @@
 """HTML/CSS for the dashboard — futuristic dark UI."""
 
 import html
+import json
+import time as _t
 
 CSS = """
 <style>
@@ -379,7 +381,7 @@ section[data-testid="stSidebar"] label:has(input:checked) [data-baseweb="checkbo
 .inc .gw{margin-top:12px;border-radius:12px;padding:11px 15px;background:rgba(224,75,99,.07);border:1px solid rgba(224,75,99,.2);font-size:.9rem;line-height:1.55;}
 .inc .gw i{color:var(--muted);font-style:normal;display:block;margin-top:5px;font-size:.84rem;}
 .inc a{color:var(--neon);text-decoration:none;}
-.tag{display:inline-block;border:1px solid var(--line);border-radius:12px;padding:2px 10px;font-size:.78rem;color:var(--muted);margin-right:6px;}
+.incident-tag{display:inline-block;border:1px solid var(--line);border-radius:12px;padding:2px 10px;font-size:.78rem;color:var(--muted);margin-right:6px;}
 
 /* ---- Crimson / black rebrand ---- */
 .stApp{background:
@@ -394,34 +396,7 @@ h3{font-size:2.1rem!important;margin-top:.8rem;}
 [data-baseweb="tab-list"] button[aria-selected="true"]{color:#fff!important;}
 .brand .nm{font-family:'Bebas Neue','Oswald',Impact,sans-serif!important;font-weight:400!important;letter-spacing:.04em;font-size:1.7rem;line-height:1.05;}
 
-/* Landing banner */
-.land{position:relative;overflow:hidden;border-radius:26px;background:#000;min-height:470px;margin:2px 0 22px;
-  border:1px solid rgba(224,75,99,.18);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:56px 24px 64px;text-align:center;}
-.land .arch{position:absolute;width:210px;height:270px;border-radius:210px 210px 0 0;background:linear-gradient(160deg,#7A1B2B,#2A070D 85%);}
-.land .arch:after{content:"";position:absolute;inset:34px 34px 0 34px;border-radius:176px 176px 0 0;background:#000;}
-.land .arch.l{left:-70px;bottom:-50px;}
-.land .arch.r{right:-70px;top:-60px;transform:rotate(180deg);}
-.land .arch.l2{left:-30px;bottom:-50px;width:130px;height:170px;border-radius:130px 130px 0 0;opacity:.7;}
-.land .arch.l2:after{inset:26px 26px 0 26px;border-radius:104px 104px 0 0;}
-.land .tag{position:absolute;left:34px;top:30px;display:flex;align-items:center;gap:12px;font-family:'Barlow Semi Condensed',sans-serif;font-weight:600;letter-spacing:.08em;color:#fff;font-size:.95rem;z-index:3;}
-.land .tag i{width:22px;height:22px;border-radius:50%;background:radial-gradient(circle,#2A070D 30%,#9B1C31 100%);box-shadow:0 0 14px rgba(224,75,99,.6);}
-.land h1{position:relative;z-index:2;margin:0;color:#fff;font-size:clamp(3.4rem,10vw,8.2rem)!important;line-height:.95;}
-.land .sub{position:relative;z-index:2;margin-top:18px;font-family:'Bebas Neue','Oswald',Impact,sans-serif;letter-spacing:.45em;color:#fff;font-size:clamp(.9rem,1.8vw,1.35rem);padding-left:.45em;}
-.land .foot{position:relative;margin-top:58px;z-index:4;max-width:560px;text-align:center;font-size:.82rem;color:#C9BBC0;line-height:1.5;z-index:3;}
-.land .foot b{display:block;color:#fff;font-family:'Barlow Semi Condensed',sans-serif;margin-bottom:3px;}
-.ringbox{position:absolute;left:50%;top:50%;width:min(78%,760px);aspect-ratio:2.5/1;transform:translate(-50%,-50%) rotate(-21deg);z-index:3;pointer-events:none;}
-.ring{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 210deg,#2A070D,#B3263E 45%,#2A070D 75%,#7A1B2B);
-  -webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));mask:radial-gradient(farthest-side,transparent calc(100% - 8px),#000 calc(100% - 7px));
-  filter:drop-shadow(0 0 10px rgba(224,75,99,.35));}
-.lk{position:absolute;width:64px;height:64px;border-radius:50%;background:#000;border:6px solid #A82339;display:flex;align-items:center;justify-content:center;font-size:1.5rem;
-  transform:translate(-50%,-50%) rotate(21deg);box-shadow:0 0 20px rgba(224,75,99,.4);}
-.lk.a{left:67%;top:3%;} .lk.b{left:33%;top:97%;}
-.pkt{position:absolute;left:50%;top:50%;width:14px;height:14px;margin:-7px;border-radius:50%;background:#fff;box-shadow:0 0 18px 6px rgba(224,75,99,.8);
-  animation:ox 3.2s ease-in-out infinite alternate,oy 3.2s ease-in-out infinite alternate -.8s;}
-@keyframes ox{from{translate:calc(var(--w,300px)*-1) 0}to{translate:var(--w,300px) 0}}
-@keyframes oy{from{margin-top:calc(var(--h,120px)*-1 - 7px)}to{margin-top:calc(var(--h,120px) - 7px)}}
 [data-testid="stImage"] img{border-radius:22px;border:1px solid rgba(224,75,99,.18);}
-@media(max-width:820px){.land .arch{display:none}.land{min-height:320px}.lk{width:44px;height:44px;border-width:4px;font-size:1rem}}
 @media(max-width:820px){
   .hero{grid-template-columns:1fr;padding:28px}
   .lane{grid-template-columns:1fr}
@@ -525,7 +500,7 @@ def lanes(res, protected):
             f'<div class="a">{e(sc["story"])}</div>'
             f'<div class="why">{"Allowed" if allowed else "Blocked"}: {e(r["reason"])}</div>{limitation}</div>'
             f'<div class="track">{gate}<div class="end {cls}">{end}</div>'
-            f'<div class="pill {motion}" style="--d:{i * 0.18:.2f}s">{label}</div></div></div>'
+            f'<div class="pill {motion}" style="--d:{i * 0.075:.3f}s">{label}</div></div></div>'
         )
     return "".join(out)
 
@@ -555,10 +530,6 @@ BRAND = (
 )
 
 
-import json
-import time as _t
-
-
 def strip(protected):
     d = "" if protected else "dim"
     node = lambda t, s, c="": f'<div class="sn {c}"><b>{t}</b>{s}</div>'
@@ -577,9 +548,9 @@ def pipeline(trace, protected):
         mark = "–" if s["ok"] is None else ("✓" if s["ok"] else "✕")
         if s["ok"] is False:
             rejected = True
-        out.append(f'<div class="st {cls}" style="--d:{i * 0.4:.1f}s"><div class="dot">{mark}</div>'
+        out.append(f'<div class="st {cls}" style="--d:{i * 0.15:.2f}s"><div class="dot">{mark}</div>'
                    f'<div><div class="q">{e(s["q"])}</div><div class="d">{e(s["detail"])}</div></div></div>')
-    d = len(trace) * 0.4
+    d = len(trace) * 0.15
     if rejected:
         out.append(f'<div class="fin no" style="--d:{d:.1f}s">Rejected. The real system never sees this request.</div>')
     elif not protected:
@@ -659,48 +630,10 @@ def incident_card(inc):
             f'<div class="meta">{e(inc["date"])} · {e(inc["where"])}</div></div>'
             f'<div class="badge">{label}</div></div>'
             f'<p>{e(inc["what"])}</p>'
-            f'<div style="margin-top:10px"><span class="tag">{e(inc["kind"])}</span>'
+            f'<div style="margin-top:10px"><span class="incident-tag">{e(inc["kind"])}</span>'
             f'<a href="{e(inc["url"])}" target="_blank" rel="noopener">Source: {e(inc["source"])}</a></div>'
             f'<div class="gw"><b style="color:#FFFFFF">With our gateway:</b> {e(inc["why"])}'
             f'<i>Limit: {e(inc["limit"])}</i></div></div>')
-
-
-
-def landing():
-    return ('<div class="land"><div class="arch l"></div><div class="arch l2"></div><div class="arch r"></div>'
-            '<div class="tag"><i></i>VIT PUNE · EDI PROJECT</div>'
-            '<div class="ringbox"><div class="ring"></div><div class="lk a">🔒</div><div class="lk b">🔒</div><div class="pkt"></div></div>'
-            '<h1>AGENT IDENTITY</h1>'
-            '<div class="sub">VERIFY · AUTHORISE · RECORD</div>'
-            '<div class="foot"><b>Trusted Identity Verification for Autonomous AI Agents with a tamper-evident, signed, hash-chained ledger</b>'
-            'Checks who an AI agent is, and what it may do, before it acts.</div></div>')
-
-
-import base64
-from functools import lru_cache
-
-ORBIT_KF = "0.00%{left:56.119%;top:84.181%}0.83%{left:54.404%;top:85.297%}1.67%{left:52.682%;top:86.344%}2.50%{left:50.956%;top:87.314%}3.33%{left:49.232%;top:88.201%}4.17%{left:47.515%;top:89.003%}5.00%{left:45.810%;top:89.719%}5.83%{left:44.120%;top:90.349%}6.67%{left:42.452%;top:90.893%}7.50%{left:40.807%;top:91.350%}8.33%{left:39.191%;top:91.723%}9.17%{left:37.605%;top:92.010%}10.00%{left:36.054%;top:92.210%}10.83%{left:34.546%;top:92.315%}11.67%{left:33.087%;top:92.320%}12.50%{left:31.680%;top:92.230%}13.33%{left:30.323%;top:92.052%}14.17%{left:29.021%;top:91.786%}15.00%{left:27.763%;top:91.453%}15.83%{left:26.495%;top:91.122%}16.67%{left:25.165%;top:90.849%}17.50%{left:23.768%;top:90.617%}18.33%{left:22.394%;top:90.308%}19.17%{left:21.231%;top:89.728%}20.00%{left:20.471%;top:88.719%}20.83%{left:20.111%;top:87.345%}21.67%{left:19.941%;top:85.842%}22.50%{left:19.723%;top:84.425%}23.33%{left:19.380%;top:83.134%}24.17%{left:19.021%;top:81.861%}25.00%{left:18.752%;top:80.527%}25.83%{left:18.577%;top:79.130%}26.67%{left:18.501%;top:77.674%}27.50%{left:18.525%;top:76.163%}28.33%{left:18.640%;top:74.607%}29.17%{left:18.833%;top:73.016%}30.00%{left:19.095%;top:71.397%}30.83%{left:19.432%;top:69.748%}31.67%{left:19.854%;top:68.070%}32.50%{left:20.362%;top:66.364%}33.33%{left:20.955%;top:64.637%}34.17%{left:21.632%;top:62.892%}35.00%{left:22.390%;top:61.135%}35.83%{left:23.228%;top:59.370%}36.67%{left:24.144%;top:57.602%}37.50%{left:25.134%;top:55.836%}38.33%{left:26.197%;top:54.077%}39.17%{left:27.329%;top:52.329%}40.00%{left:28.527%;top:50.598%}40.83%{left:29.788%;top:48.888%}41.67%{left:31.109%;top:47.204%}42.50%{left:32.485%;top:45.551%}43.33%{left:33.914%;top:43.932%}44.17%{left:35.391%;top:42.353%}45.00%{left:36.912%;top:40.818%}45.83%{left:38.473%;top:39.330%}46.67%{left:40.069%;top:37.895%}47.50%{left:41.697%;top:36.516%}48.33%{left:43.352%;top:35.197%}49.17%{left:45.030%;top:33.941%}50.00%{left:46.725%;top:32.752%}50.83%{left:48.433%;top:31.633%}51.67%{left:50.150%;top:30.587%}52.50%{left:51.870%;top:29.618%}53.33%{left:53.589%;top:28.734%}54.17%{left:55.301%;top:27.933%}55.00%{left:57.004%;top:27.206%}55.83%{left:58.696%;top:26.548%}56.67%{left:60.374%;top:25.961%}57.50%{left:62.034%;top:25.453%}58.33%{left:63.681%;top:25.004%}59.17%{left:65.340%;top:24.551%}60.00%{left:67.016%;top:24.102%}60.83%{left:68.653%;top:23.785%}61.67%{left:70.164%;top:23.743%}62.50%{left:71.509%;top:23.998%}63.33%{left:72.744%;top:24.412%}64.17%{left:73.948%;top:24.849%}65.00%{left:75.139%;top:25.291%}65.83%{left:76.284%;top:25.789%}66.67%{left:77.345%;top:26.390%}67.50%{left:78.310%;top:27.103%}68.33%{left:79.175%;top:27.922%}69.17%{left:79.935%;top:28.843%}70.00%{left:80.590%;top:29.858%}70.83%{left:81.142%;top:30.956%}71.67%{left:81.595%;top:32.129%}72.50%{left:81.951%;top:33.368%}73.33%{left:82.210%;top:34.668%}74.17%{left:82.368%;top:36.026%}75.00%{left:82.427%;top:37.436%}75.83%{left:82.400%;top:38.884%}76.67%{left:82.316%;top:40.349%}77.50%{left:82.219%;top:41.807%}78.33%{left:82.128%;top:43.256%}79.17%{left:82.030%;top:44.710%}80.00%{left:81.884%;top:46.191%}80.83%{left:81.661%;top:47.712%}81.67%{left:81.353%;top:49.272%}82.50%{left:80.960%;top:50.867%}83.33%{left:80.483%;top:52.493%}84.17%{left:79.923%;top:54.146%}85.00%{left:79.280%;top:55.820%}85.83%{left:78.556%;top:57.512%}86.67%{left:77.752%;top:59.217%}87.50%{left:76.870%;top:60.930%}88.33%{left:75.913%;top:62.646%}89.17%{left:74.882%;top:64.361%}90.00%{left:73.780%;top:66.071%}90.83%{left:72.610%;top:67.769%}91.67%{left:71.373%;top:69.452%}92.50%{left:70.074%;top:71.114%}93.33%{left:68.716%;top:72.751%}94.17%{left:67.302%;top:74.358%}95.00%{left:65.835%;top:75.931%}95.83%{left:64.320%;top:77.464%}96.67%{left:62.758%;top:78.951%}97.50%{left:61.151%;top:80.377%}98.33%{left:59.502%;top:81.727%}99.17%{left:57.821%;top:82.994%}100.00%{left:56.119%;top:84.181%}"
-
-
-@lru_cache(maxsize=1)
-def _banner_b64(path):
-    with open(path, "rb") as f:
-        return base64.b64encode(f.read()).decode()
-
-
-def banner(path):
-    return (
-        '<style>'
-        '.bn{position:relative;width:100%;border-radius:22px;overflow:hidden;border:1px solid rgba(224,75,99,.18);line-height:0;background:#000;}'
-        '.bn img{width:100%;height:auto;display:block;}'
-        '.bn .orb{position:absolute;left:0;top:0;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:#fff;'
-        'box-shadow:0 0 6px 2px #ff2d55,0 0 18px 7px rgba(255,45,85,.75);animation:orbit 9s linear infinite;}'
-        '@keyframes orbit{' + ORBIT_KF + '}'
-        '@media(prefers-reduced-motion:reduce){.bn .orb{animation:none;left:57%;top:83%;}}'
-        '</style>'
-        f'<div class="bn"><img alt="Agent Identity banner" src="data:image/png;base64,{_banner_b64(path)}">'
-        '<div class="orb"></div></div>'
-    )
 
 
 
