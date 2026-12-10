@@ -1,7 +1,10 @@
 """Tamper-evident, signed, hash-chained audit ledger."""
 import hashlib
+import json
+import os
 import threading
 import time
+from pathlib import Path
 from .keys import KeyPair, canonical, verify
 
 
@@ -24,12 +27,25 @@ def verify_anchor(anchor, trusted_public_key):
 
 
 class Ledger:
-    def __init__(self, signing_key=None):
+    def __init__(self, signing_key=None, path=None):
         self.signing_key = signing_key or KeyPair()
         self.public_key = self.signing_key.public_hex
         self.blocks = []
         self._lock = threading.Lock()
-        self.append({"event": "genesis", "agent": "genesis", "action": "start", "allowed": None})
+        self.path = Path(path) if path is not None else None
+        if self.path is not None and self.path.exists():
+            try:
+                lines = self.path.read_text(encoding="utf-8").splitlines()
+                if not lines:
+                    raise ValueError("persistent ledger is empty")
+                self.blocks = [json.loads(line) for line in lines]
+            except Exception as exc:
+                raise ValueError("could not load persistent ledger") from exc
+            broken = self.verify(trusted_public_key=self.public_key)
+            if broken is not None:
+                raise ValueError(f"persistent ledger is invalid at block {broken}")
+        else:
+            self.append({"event": "genesis", "agent": "genesis", "action": "start", "allowed": None})
 
     def append(self, data):
         canonical(data)  # reject data that cannot be represented in the ledger
@@ -38,8 +54,14 @@ class Ledger:
             idx = len(self.blocks)
             ts = time.time()
             digest = _hash(idx, ts, data, prev)
-            self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
-                                "hash": digest, "sig": self.signing_key.sign(digest, "T-ledger-v1")})
+            block = {"index": idx, "ts": ts, "data": data, "prev": prev,
+                     "hash": digest, "sig": self.signing_key.sign(digest, "T-ledger-v1")}
+            if self.path is not None:
+                with self.path.open("ab") as stream:
+                    stream.write(canonical(block) + b"\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+            self.blocks.append(block)
 
     def verify(self, expected_head=None, trusted_public_key=None):
         """Return None if intact, else the first broken or missing block index."""

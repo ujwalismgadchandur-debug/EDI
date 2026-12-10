@@ -294,6 +294,20 @@ def test_empty_and_genesis_ledger_verify():
     assert ledger.verify() is None
 
 
+def test_persistent_ledger_save_and_load(tmp_path):
+    key = KeyPair()
+    path = tmp_path / "audit.jsonl"
+    saved = Ledger(signing_key=key, path=path)
+    saved.append({"agent": "agent-1", "action": "approve", "allowed": True})
+    saved_head = saved.head()
+    loaded = Ledger(signing_key=key, path=path)
+    assert loaded.blocks == saved.blocks
+    assert loaded.verify(expected_head=saved_head, trusted_public_key=key.public_hex) is None
+    loaded.append({"agent": "agent-2", "action": "read", "allowed": False})
+    assert len(path.read_text(encoding="utf-8").splitlines()) == 3
+    assert Ledger(signing_key=key, path=path).verify() is None
+
+
 def test_concurrent_ledger_appends_keep_chain_valid():
     ledger = Ledger()
     threads = [threading.Thread(target=lambda i=i: ledger.append(

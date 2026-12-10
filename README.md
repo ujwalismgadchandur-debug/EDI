@@ -133,7 +133,7 @@ Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.githu
 
 ## Limitations
 
-This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions.
+This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger defaults to in-memory storage; optional JSONL persistence requires the original signing key to reload and verify the file. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions.
 
 ## Getting Started
 
