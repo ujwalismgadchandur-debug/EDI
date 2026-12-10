@@ -13,6 +13,8 @@ A verification gateway that sits between autonomous AI agents and the real syste
 - [Protected vs. Unprotected Mode](#protected-vs-unprotected-mode)
 - [Supported Domains](#supported-domains)
 - [Project Structure](#project-structure)
+- [Documentation](#documentation)
+- [Results](#results)
 - [Getting Started](#getting-started)
 - [Usage](#usage)
 - [Adding a New Domain](#adding-a-new-domain)
@@ -119,6 +121,34 @@ Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.githu
 | `tests/`, `.github/` | Security tests and continuous integration |
 | `scripts/benchmark.py` | Latency, throughput, and ledger verification benchmark |
 
+## Documentation
+
+- [Architecture and trust boundaries](docs/ARCHITECTURE.md)
+- [Algorithms and verification steps](docs/ALGORITHM.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Design comparison](docs/COMPARISON.md)
+- [Changes since the baseline](docs/CHANGES.md)
+- [Ledger anchoring](docs/ledger-anchoring.md)
+- [Benchmark report](benchmarks.md)
+
+## Results
+
+The current benchmark snapshot reports the following local measurements. See [benchmarks.md](benchmarks.md) for the environment and methodology; these are not performance guarantees.
+
+| Measurement | Result |
+|---|---:|
+| Protected gateway median latency | 0.351 ms/request |
+| Protected gateway p95 latency | 0.500 ms/request |
+| Protected gateway throughput | 2,720.2 requests/second |
+| Naive gateway median latency | 0.012 ms/request |
+| Ledger verification, 10,000 blocks | 954.280 ms |
+| Ledger append throughput | 24,403.7 blocks/second |
+| File anchor median publish | 0.535 ms |
+| Persistent ledger load and constructor verification, 10,000 blocks | 1,020.857 ms |
+| Persistent ledger standalone verification, 10,000 blocks | 997.442 ms |
+
+Scenario impact figures shown in the dashboard and CLI are **illustrative assumptions**, not measured financial losses. Hospital harm/fine estimates are reported separately and are not combined with monetary totals.
+
 ## Threat Model
 
 | Category | Coverage or assumption |
@@ -148,14 +178,30 @@ This demonstration does not distribute keys, credentials, or revocation updates 
 ### Installation
 
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
+git clone https://github.com/ujwalismgadchandur-debug/EDI.git
+cd EDI
+```
 
-# optional but recommended
-python -m venv venv
-source venv/bin/activate    # Windows: venv\Scripts\activate
+Create and install into a virtual environment. Run the commands for your shell.
 
-pip install -r requirements.txt
+**Windows PowerShell:**
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe demo.py
+.venv\Scripts\streamlit.exe run app.py
+```
+
+**Linux or macOS:**
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python demo.py
+.venv/bin/streamlit run app.py
 ```
 
 ## Usage

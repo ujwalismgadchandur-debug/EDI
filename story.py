@@ -17,7 +17,7 @@ CSS = """
 .card.hl{border-color:var(--neon,#E04B63);box-shadow:0 0 22px rgba(224,75,99,.2)}
 .two{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0 6px}
 .chk{flex:1 1 320px;border-radius:16px;padding:16px 20px;border:1px solid var(--line,#3a1f2b);background:var(--panel,#120A0D)}
-.chk .tag{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.12em;padding:3px 10px;border-radius:99px;
+.chk .story-tag{display:inline-block;font-size:.74rem;font-weight:700;letter-spacing:.12em;padding:3px 10px;border-radius:99px;
           background:var(--neon,#E04B63);color:#fff;margin-bottom:8px}
 .chk h4{margin:0 0 6px;color:#fff;font-size:1.15rem}
 .chk p{margin:0 0 8px;color:var(--muted,#b9aab0);font-size:.92rem;line-height:1.5}
@@ -62,11 +62,11 @@ Each agent carries two things:</p>
    <p>Checks the pass and the signature on every request, then writes the decision into a tamper-evident log.</p></div>
 </div>
 <div class="two">
- <div class="chk"><span class="tag">CHECK 1</span><h4>Are you really who you say you are?</h4>
+ <div class="chk"><span class="story-tag">CHECK 1</span><h4>Are you really who you say you are?</h4>
   <p>This is identity. Stops impersonation.</p>
   <ul><li>Was the pass signed by the trusted issuer?</li><li>Does the pass belong to this agent?</li>
   <li>Did this agent's own key sign the request?</li></ul></div>
- <div class="chk"><span class="tag">CHECK 2</span><h4>Are you allowed to do this?</h4>
+ <div class="chk"><span class="story-tag">CHECK 2</span><h4>Are you allowed to do this?</h4>
   <p>This is permission. Stops going beyond your role.</p>
   <ul><li>Is this action on the pass?</li><li>Is the amount within the limit?</li>
   <li>Is the pass still valid, not expired or cancelled, and is this request new?</li></ul></div>

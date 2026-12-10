@@ -5,6 +5,7 @@ import hashlib
 from core.keys import KeyPair, canonical
 from core.credentials import Issuer
 from core.gateway import Gateway
+from core.anchor import MemoryAnchor
 
 ATTACKS = {"overreach", "spoof", "forged", "expired", "revoked", "replay"}
 LIMITS = {"inscope", "stolen_key"}
@@ -20,11 +21,12 @@ class World:
             a: self.issuer.issue(a, self.keys[a].public_hex, spec["name"], d["allowed"], ttl=86400)
             for a, d in spec["agents"].items()}
 
-    def gateway(self, mode):
+    def gateway(self, mode, anchor=None, anchor_interval=50):
         return Gateway(issuer_public_hex=self.issuer.public_hex,
                        is_revoked=self.issuer.revoked.__contains__, ledger_key=self.gateway_key,
                        backend_actions=self.spec["actions"], whitelist=self.spec["agents"].keys(),
-                       mode=mode, domain=self.spec["name"])
+                       mode=mode, domain=self.spec["name"], anchor=anchor,
+                       anchor_interval=anchor_interval)
 
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
@@ -71,9 +73,11 @@ class World:
                 "expected_blocked": sc["kind"] in ATTACKS, **out}
 
 
-def run_all(spec, mode, world=None):
+def run_all(spec, mode, world=None, anchor=None, anchor_interval=50):
     w = world or World(spec)
-    gw = w.gateway(mode)
+    if mode == "protected" and anchor is None:
+        anchor = MemoryAnchor()
+    gw = w.gateway(mode, anchor=anchor, anchor_interval=anchor_interval)
     rows, lost, saved = [], 0, 0
     for sc in spec["scenarios"]:
         r = w.run(gw, sc)
@@ -83,5 +87,7 @@ def run_all(spec, mode, world=None):
             else:
                 saved += sc["impact"]
         rows.append(r)
+    if mode == "protected":
+        gw.publish_anchor()
     return {"rows": rows, "lost": lost, "saved": saved, "gateway": gw, "world": w,
-            "anchor": gw.ledger.export_head()}
+            "anchor": gw.anchor}
