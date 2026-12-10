@@ -560,19 +560,52 @@ def pipeline(trace, protected):
     return "".join(out) + "</div>"
 
 
-def raw(req):
+def _limit(k, v, unit):
+    kind, _, param = k.partition("_")
+    v = f"{unit}{inr(v)}" if isinstance(v, (int, float)) and unit else v
+    return {"max": f"{param} up to {v}", "min": f"{param} at least {v}"}.get(kind, f"{k} = {v}")
+
+
+def _row(label, value, hint):
+    return (f'<div class="kv"><div class="k">{e(label)}</div><div class="v">{value}</div>'
+            f'<div class="h">{e(hint)}</div></div>')
+
+
+def raw(req, unit=""):
+    unit = "\u20b9" if str(unit).startswith("\u20b9") else ""
     cred = req["credential"]["body"]
     left = round((cred["expires_at"] - _t.time()) / 60)
-    life = f"{left} min left" if left > 0 else "already expired"
-    r = {"agent_id": req["agent_id"], "action": req["action"], "params": req["params"],
-         "nonce": req["nonce"][:10] + "...", "signature": req["signature"][:28] + "..."}
-    c = {"credential_id": cred["credential_id"], "agent_id": cred["agent_id"],
-         "allowed_actions": cred["allowed_actions"], "valid": life,
-         "issuer_signature": req["credential"]["issuer_sig"][:28] + "..."}
-    j = lambda o: e(json.dumps(o, indent=1, ensure_ascii=False))
-    return (f'<div class="raw"><b>What the agent sent</b><pre>{j(r)}</pre></div>'
-            f'<div class="raw"><b>The pass it showed</b><pre>{j(c)}</pre></div>')
+    life = f"{left} more minutes" if left > 0 else "already expired"
+    params = ", ".join(f"{k}: {unit + inr(v) if isinstance(v, (int, float)) and unit and k == 'amount' else v}"
+                       for k, v in req["params"].items()) or "none"
+    allowed = "".join(f"<div>{e(a)}" + (f" ({e('; '.join(_limit(k, v, unit) for k, v in c.items()))})" if c else " (no limits)") + "</div>"
+                      for a, c in cred["allowed_actions"].items())
+    sent = (_row("Who it says it is", f"<code>{e(req['agent_id'])}</code>", "Just a name. Anyone can type this, so it proves nothing on its own.")
+            + _row("What it wants to do", f"<code>{e(req['action'])}</code>", "The action it is asking the real system to carry out.")
+            + _row("Details", e(params), "The values for this action, such as the amount.")
+            + _row("One-time number", f"<code>{e(req['nonce'][:10])}...</code>", "Unique for every request, so a copied request cannot be sent again.")
+            + _row("Signature", f"<code>{e(req['signature'][:20])}...</code>", "Made with the agent's private key. Proves the agent itself sent this request."))
+    shown = (_row("Pass number", f"<code>{e(cred['credential_id'])}</code>", "Identifies this pass, so it can be cancelled if needed.")
+             + _row("Belongs to", f"<code>{e(cred['agent_id'])}</code>", "The agent this pass was issued to.")
+             + _row("Allowed to do", allowed, "What this agent may do and its limits. Anything else is refused.")
+             + _row("Valid for", e(life), "Passes expire. An old pass stops working.")
+             + _row("Issuer's signature", f"<code>{e(req['credential']['issuer_sig'][:20])}...</code>", "Proves the trusted issuer made this pass. A pass made by anyone else fails."))
+    j = lambda o: e(json.dumps(o, indent=1, ensure_ascii=False, default=str))
+    full = {"request": {k: v for k, v in req.items() if k != "credential"}, "pass": req["credential"]}
+    return (RAW_CSS
+            + '<div class="raw"><b>1. What the agent sent</b><div class="sub">Every request carries these five things.</div>' + sent + '</div>'
+            + '<div class="raw"><b>2. The pass it showed</b><div class="sub">Issued earlier by the trusted authority. The gateway compares the request against it.</div>' + shown + '</div>'
+            + f'<details class="raw"><summary>Show the raw data (for the technical reviewer)</summary><pre>{j(full)}</pre></details>')
 
+
+RAW_CSS = """<style>
+.raw .sub{color:var(--muted,#b9aab0);font-size:.84rem;margin:-2px 0 10px;font-weight:400}
+.kv{padding:8px 0;border-top:1px solid var(--line,#3a1f2b)}
+.kv .k{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--neon,#E04B63);font-weight:700}
+.kv .v{color:#fff;font-size:.95rem;margin:2px 0}.kv .v code{color:#F3B7C0;background:transparent;font-size:.88rem}
+.kv .h{color:var(--muted,#b9aab0);font-size:.82rem;line-height:1.4}
+details.raw summary{cursor:pointer;color:var(--muted,#b9aab0);font-size:.86rem}
+</style>"""
 
 
 ATTACK_STEPS = {
@@ -669,7 +702,9 @@ _TB_CSS = """
 .tl b{display:block;white-space:nowrap;margin-top:10px;font-family:'Poppins','Barlow',sans-serif;font-weight:500;letter-spacing:.04em;color:#fff;font-size:.82rem;}
 .tl span{display:block;color:#A99DA2;font-size:.74rem;margin-top:1px;}
 @keyframes tpulse{0%%,100%%{transform:scale(1);box-shadow:0 0 12px var(--c)}12%%{transform:scale(1.5);box-shadow:0 0 0 7px rgba(255,255,255,.08),0 0 22px var(--c)}28%%{transform:scale(1)}}
-@media(max-width:820px){.tb{grid-template-columns:1fr;padding:24px}.tl b{font-size:.7rem}.tl span{display:none}}
+.tb.wide{grid-template-columns:1fr;gap:22px}.tb.wide p{max-width:70ch}
+.tl .pt{padding:0 4px}.tl b{white-space:normal;line-height:1.25}
+@media(max-width:820px){.tl{flex-wrap:wrap;row-gap:18px}.tl .pt{flex:1 1 30%}.tl:before{display:none}.tb{grid-template-columns:1fr;padding:24px}.tl b{font-size:.7rem}.tl span{display:none}}
 @media(prefers-reduced-motion:reduce){.tb *{animation:none!important}}
 </style>
 """.replace("%%", "%")
@@ -697,6 +732,6 @@ def incidents_banner(incidents):
         name, when = _SHORT[key]
         pts.append(f'<div class="pt"><div class="dt" style="--c:{c};--d:{n * 0.45:.2f}s"></div><b>{e(name)}</b><span>{e(when)}</span></div>')
     return (_TB_CSS +
-        '<div class="tb"><div><div class="kick">WHAT HAS ALREADY GONE WRONG</div><h2>REAL INCIDENTS</h2>'
+        '<div class="tb wide"><div><div class="kick">WHAT HAS ALREADY GONE WRONG</div><h2>REAL INCIDENTS</h2>'
         '<p>Six documented cases from the last two years, each with a source and an honest note on what our gateway would have done.</p></div>'
         '<div><div class="tl">' + "".join(pts) + '</div></div></div>')

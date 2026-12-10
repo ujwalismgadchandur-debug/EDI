@@ -86,7 +86,7 @@ with tab_start:
     r.html(ui.side("With protection: our gateway", True))
     r.html(story.caught_badge(sout["protected"][0], sout["protected"][1]["allowed"]))
     r.html(ui.pipeline(sout["protected"][0], True))
-    r.html(ui.outcome(sout["protected"][1]["allowed"], ssc["kind"] in ATTACKS | LIMITS))
+    r.html(ui.outcome(sout["protected"][1]["allowed"], ssc["kind"] in ATTACKS))
     st.html(story.limits())
     st.caption("Want the detail? Live demo shows five real-world domains and the tamper-evident ledger. "
                "Attack lab lets you pick any attack. Real incidents maps this to documented cases.")
@@ -115,7 +115,7 @@ with tab_demo:
         gw2.handle(req)
     left_c, right_c = st.columns([1.25, 1])
     left_c.html(ui.pipeline(gw2.trace(req), protected))
-    right_c.html(ui.raw(req))
+    right_c.html(story.panels(req, spec.get('unit', '')))
 
     st.markdown("### Audit ledger")
     if protected:
@@ -128,20 +128,12 @@ with tab_demo:
         else:
             st.error(f"Tampering found at block {bad}. Every block after it is no longer trusted.")
         st.html(ui.chain(led, bad))
-        b1, b2, b3, b4, _ = st.columns([1.15, 1.15, 1.25, 1, 2])
+        b1, b2, _ = st.columns([1, 1, 3])
         if b1.button("Edit a past entry"):
             led.tamper(min(2, len(led.blocks) - 1), {"event": "edited by insider"})
             st.rerun()
-        if b2.button("Edit and rehash"):
-            led.tamper_and_rehash(min(2, len(led.blocks) - 1), {"event": "edited and rehashed"})
-            st.rerun()
-        if b3.button("Delete last blocks"):
-            del led.blocks[max(1, len(led.blocks) - 2):]
-            st.rerun()
-        if b4.button("Restore ledger"):
-            st.session_state.res = run_all(spec, mode, world=session_world(domain))
-            st.session_state.ledger_trusted_public_key = st.session_state.res["gateway"].ledger.public_key
-            st.session_state.ledger_anchor = st.session_state.res["anchor"]
+        if b2.button("Restore ledger"):
+            st.session_state.res = run_all(spec, mode)
             st.rerun()
     else:
         st.info("Without protection the log is a plain list anyone can edit without trace. Turn protection on to see the ledger.")
@@ -171,6 +163,7 @@ with tab_lab:
 
 with tab_inc:
     st.html(ui.incidents_banner(INCIDENTS))
+    st.html(story.BANNER_FIX)
     st.html(ui.tally(INCIDENTS))
     for inc in INCIDENTS:
         st.html(ui.incident_card(inc))

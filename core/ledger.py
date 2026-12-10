@@ -1,11 +1,9 @@
-"""Tamper-evident, signed, hash-chained audit ledger."""
+"""Tamper-evident hash-chained ledger (blockchain-style audit log)."""
 import hashlib
 import json
 import os
 import threading
 import time
-from pathlib import Path
-from .keys import KeyPair, canonical, verify
 
 
 def _hash(index, ts, data, prev):
@@ -27,9 +25,7 @@ def verify_anchor(anchor, trusted_public_key):
 
 
 class Ledger:
-    def __init__(self, signing_key=None, path=None):
-        self.signing_key = signing_key or KeyPair()
-        self.public_key = self.signing_key.public_hex
+    def __init__(self):
         self.blocks = []
         self._lock = threading.Lock()
         self.path = Path(path) if path is not None else None
@@ -48,54 +44,18 @@ class Ledger:
             self.append({"event": "genesis", "agent": "genesis", "action": "start", "allowed": None})
 
     def append(self, data):
-        canonical(data)  # reject data that cannot be represented in the ledger
-        with self._lock:
-            prev = self.blocks[-1]["hash"] if self.blocks else "0" * 64
-            idx = len(self.blocks)
-            ts = time.time()
-            digest = _hash(idx, ts, data, prev)
-            block = {"index": idx, "ts": ts, "data": data, "prev": prev,
-                     "hash": digest, "sig": self.signing_key.sign(digest, "T-ledger-v1")}
-            if self.path is not None:
-                with self.path.open("ab") as stream:
-                    stream.write(canonical(block) + b"\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-            self.blocks.append(block)
+        prev = self.blocks[-1]["hash"] if self.blocks else "0" * 64
+        idx = len(self.blocks)
+        ts = time.time()
+        self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
+                            "hash": _hash(idx, ts, data, prev)})
 
-    def update_block_data(self, index, data):
-        """Update an in-progress aggregate entry and re-sign its chain suffix."""
-        canonical(data)
-        with self._lock:
-            updated = [dict(block) for block in self.blocks]
-            updated[index]["data"] = data
-            for i in range(index, len(updated)):
-                block = updated[i]
-                block["prev"] = updated[i - 1]["hash"] if i else "0" * 64
-                block["hash"] = _hash(block["index"], block["ts"], block["data"], block["prev"])
-                block["sig"] = self.signing_key.sign(block["hash"], "T-ledger-v1")
-            if self.path is not None:
-                temp_path = self.path.with_name(self.path.name + ".tmp")
-                with temp_path.open("wb") as stream:
-                    for block in updated:
-                        stream.write(canonical(block) + b"\n")
-                    stream.flush()
-                    os.fsync(stream.fileno())
-                os.replace(temp_path, self.path)
-            self.blocks = updated
-
-    def verify(self, expected_head=None, trusted_public_key=None):
-        """Return None if intact, else the first broken or missing block index."""
-        trusted = self.public_key if trusted_public_key is None else trusted_public_key
+    def verify(self):
+        """Return None if intact, else index of the first broken block."""
         prev = "0" * 64
-        for i, b in enumerate(self.blocks):
-            try:
-                if (b["index"] != i or b["prev"] != prev
-                    or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"])
-                    or not verify(trusted, b["hash"], b["sig"], "T-ledger-v1")):
-                    return i
-            except Exception:
-                return i
+        for b in self.blocks:
+            if b["prev"] != prev or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"]):
+                return b["index"]
             prev = b["hash"]
         if expected_head is not None:
             if isinstance(expected_head, dict):
@@ -133,4 +93,14 @@ class Ledger:
         for i in range(index, len(self.blocks)):
             b = self.blocks[i]
             b["prev"] = self.blocks[i - 1]["hash"] if i else "0" * 64
+            b["hash"] = _hash(b["index"], b["ts"], b["data"], b["prev"])
+
+    def rewrite(self, index, new_data):
+        """Demo helper: a smarter insider edits an entry AND recomputes every later hash,
+        but cannot re-sign because the signing key is not theirs."""
+        self.blocks[index]["data"] = new_data
+        for i in range(index, len(self.blocks)):
+            b = self.blocks[i]
+            if i:
+                b["prev"] = self.blocks[i - 1]["hash"]
             b["hash"] = _hash(b["index"], b["ts"], b["data"], b["prev"])

@@ -1,5 +1,8 @@
 """'Start here' tab: explains the project in plain language before any technical detail."""
 import html
+import json
+import time
+import ui
 
 e = html.escape
 
@@ -115,3 +118,83 @@ def limits():
 <div class="lim"><b>What it does not do:</b> it cannot read an agent's mind. If a genuine agent is tricked, the gateway cannot tell the instruction was
 malicious. It only makes sure the damage stays inside what that agent's pass allows. It also cannot help if an attacker steals the agent's private key,
 and it protects <b>actions</b>, not data (it is not encryption).</div>"""
+
+
+def _limit(k, v, unit):
+    kind, _, param = k.partition("_")
+    v = f"{unit}{ui.inr(v)}" if isinstance(v, (int, float)) and unit else v
+    return {"max": f"{param} up to {v}", "min": f"{param} at least {v}"}.get(kind, f"{k} = {v}")
+
+
+def _row(label, value, hint):
+    return (f'<div class="kv"><div class="k">{e(label)}</div><div class="v">{value}</div>'
+            f'<div class="h">{e(hint)}</div></div>')
+
+
+def panels(req, unit=""):
+    unit = "\u20b9" if str(unit).startswith("\u20b9") else ""
+    cred = req["credential"]["body"]
+    left = round((cred["expires_at"] - time.time()) / 60)
+    life = f"{left} more minutes" if left > 0 else "already expired"
+    params = ", ".join(f"{k}: {unit + ui.inr(v) if isinstance(v, (int, float)) and unit and k == 'amount' else v}"
+                       for k, v in req["params"].items()) or "none"
+    allowed = "".join(f"<div>{e(a)}" + (f" ({e('; '.join(_limit(k, v, unit) for k, v in c.items()))})" if c else " (no limits)") + "</div>"
+                      for a, c in cred["allowed_actions"].items())
+    sent = (_row("Who it says it is", f"<code>{e(req['agent_id'])}</code>", "Just a name. Anyone can type this, so it proves nothing on its own.")
+            + _row("What it wants to do", f"<code>{e(req['action'])}</code>", "The action it is asking the real system to carry out.")
+            + _row("Details", e(params), "The values for this action, such as the amount.")
+            + _row("One-time number", f"<code>{e(req['nonce'][:10])}...</code>", "Unique for every request, so a copied request cannot be sent again.")
+            + _row("Signature", f"<code>{e(req['signature'][:20])}...</code>", "Made with the agent's private key. Proves the agent itself sent this request."))
+    shown = (_row("Pass number", f"<code>{e(cred['credential_id'])}</code>", "Identifies this pass, so it can be cancelled if needed.")
+             + _row("Belongs to", f"<code>{e(cred['agent_id'])}</code>", "The agent this pass was issued to.")
+             + _row("Allowed to do", allowed, "What this agent may do and its limits. Anything else is refused.")
+             + _row("Valid for", e(life), "Passes expire. An old pass stops working.")
+             + _row("Issuer's signature", f"<code>{e(req['credential']['issuer_sig'][:20])}...</code>", "Proves the trusted issuer made this pass. A pass made by anyone else fails."))
+    j = lambda o: e(json.dumps(o, indent=1, ensure_ascii=False, default=str))
+    full = {"request": {k: v for k, v in req.items() if k != "credential"}, "pass": req["credential"]}
+    return (RAW_CSS
+            + '<div class="raw"><b>1. What the agent sent</b><div class="sub">Every request carries these five things.</div>' + sent + '</div>'
+            + '<div class="raw"><b>2. The pass it showed</b><div class="sub">Issued earlier by the trusted authority. The gateway compares the request against it.</div>' + shown + '</div>'
+            + f'<details class="raw"><summary>Show the raw data (for the technical reviewer)</summary><pre>{j(full)}</pre></details>')
+
+
+RAW_CSS = """<style>
+.raw .sub{color:var(--muted,#b9aab0);font-size:.84rem;margin:-2px 0 10px;font-weight:400}
+.kv{padding:8px 0;border-top:1px solid var(--line,#3a1f2b)}
+.kv .k{font-size:.72rem;letter-spacing:.12em;text-transform:uppercase;color:var(--neon,#E04B63);font-weight:700}
+.kv .v{color:#fff;font-size:.95rem;margin:2px 0}.kv .v code{color:#F3B7C0;background:transparent;font-size:.88rem}
+.kv .h{color:var(--muted,#b9aab0);font-size:.82rem;line-height:1.4}
+details.raw summary{cursor:pointer;color:var(--muted,#b9aab0);font-size:.86rem}
+</style>"""
+
+
+
+# Makes the Real incidents banner timeline full width so the names never overlap
+BANNER_FIX = """<style>
+.tb:has(.tl){grid-template-columns:1fr!important;gap:22px}
+.tb:has(.tl) p{max-width:70ch}
+.tl .pt{padding:0 4px}.tl b{white-space:normal!important;line-height:1.25}
+@media(max-width:820px){.tl{flex-wrap:wrap;row-gap:18px}.tl .pt{flex:1 1 30%}.tl:before{display:none}}
+</style>"""
+
+
+def realworld():
+    rows = [
+        ("Issuer signs a pass", "Microsoft Entra Agent ID, an OAuth server, Visa/Mastercard key directories"),
+        ("Agent key signs every request", "Web Bot Auth: HTTP Message Signatures with Ed25519 (IETF draft)"),
+        ("Limits on the pass", "OAuth scopes (MCP authorization), AP2 payment mandates with budgets"),
+        ("Gateway", "Cloudflare or a merchant verifying signatures, an MCP server checking tokens"),
+        ("One-time number (nonce)", "The nonce and expiry in Web Bot Auth signatures"),
+        ("Hash-chained ledger", "Signed audit logs in identity platforms"),
+    ]
+    body = "".join(f"<tr><td><b>{e(a)}</b></td><td>{e(b)}</td></tr>" for a, b in rows)
+    return """<style>.rw{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:.9rem}
+.rw td,.rw th{border:1px solid var(--line,#3a1f2b);padding:8px 12px;text-align:left;color:#e9dde1;vertical-align:top}
+.rw th{background:rgba(224,75,99,.14);color:#fff}</style>
+<div class="sh">How this compares to the real world</div>
+<div class="big">The same idea is being built by the big players</div>
+<p class="lead">Cloudflare, Visa, Mastercard, Google and Microsoft are all building ways to prove which AI agent is calling and what it may do.
+Our prototype shows the same pattern end to end, in a small system you can try.</p>
+<table class="rw"><tr><th>Our project</th><th>In real deployments</th></tr>""" + body + """</table>
+<div class="lim"><b>Be clear about what is ours:</b> the signing idea is not new. Our contribution is a working demo of the full flow across
+five domains, with a protection on/off comparison and a tamper-evident ledger. Some of these real systems are still being rolled out.</div>"""
