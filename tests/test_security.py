@@ -18,7 +18,7 @@ def setup_world(domain="Bank"):
 @pytest.mark.parametrize("field,value", [
     ("agent_id", "other"), ("credential_id", "other"), ("action", "other"),
     ("params", {"amount": 1, "to": "x"}), ("nonce", "other"), ("ts", 1),
-    ("aud", "other"), ("cred_hash", "0" * 64),
+    ("aud", "other"), ("cred_hash", "0" * 64), ("signature", "00"),
 ])
 def test_signed_request_field_mutation_denied_at_sig(field, value):
     _, gw, _, req = setup_world()
@@ -44,10 +44,19 @@ def test_limits_missing_negative_nan_string_bool_and_bounds():
     sc = dict(agent="transfer-agent", kind="legit", action="transfer",
               params={"amount": 12000, "to": "VENDOR-77"})
     # A correctly signed request for each malformed policy value.
-    for value in (None, -1, float("nan"), "1", True, 50001):
+    for value in (None, -1, "1", True, 50001):
         sc["params"] = {"amount": value, "to": "VENDOR-77"}
         request = world.build_request(sc)
         assert gw.handle(request)["key"] == "limits"
+    request = world.build_request(sc)
+    request["params"]["amount"] = float("nan")
+    from core import gateway as gateway_module
+    original_verify = gateway_module.verify
+    gateway_module.verify = lambda *_args: True
+    try:
+        assert gw.handle(request)["key"] == "limits"
+    finally:
+        gateway_module.verify = original_verify
     sc["params"] = {"to": "VENDOR-77"}
     assert gw.handle(world.build_request(sc))["key"] == "limits"
     sc["params"] = {"amount": 50000, "to": "VENDOR-77"}
@@ -79,8 +88,32 @@ def test_not_before_skew_boundary(monkeypatch):
     req["signature"] = world.keys[scenario["agent"]].sign(signed, "T-req-v1")
     gw = world.gateway("protected")
     assert gw.handle(req)["key"] == "expiry"  # 5 seconds of skew are allowed; 6 are not
+    body["not_before"] = 1005.0
+    req["credential"]["issuer_sig"] = world.issuer.keys.sign(body, "T-cred-v1")
     req = world.build_request(scenario)
     assert world.gateway("protected").handle(req)["allowed"]
+
+
+def test_expiry_boundary(monkeypatch):
+    monkeypatch.setattr("core.gateway.time.time", lambda: 1000.0)
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    req = world.build_request(scenario)
+    body = req["credential"]["body"]
+    body["expires_at"] = 1000.0
+    req["credential"]["issuer_sig"] = world.issuer.keys.sign(body, "T-cred-v1")
+    from core.keys import canonical
+    import hashlib
+    req["cred_hash"] = hashlib.sha256(canonical(body)).hexdigest()
+    signed = {k: req[k] for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
+    req["signature"] = world.keys[scenario["agent"]].sign(signed, "T-req-v1")
+    assert world.gateway("protected").handle(req)["allowed"]
+    body["expires_at"] = 999.999
+    req["credential"]["issuer_sig"] = world.issuer.keys.sign(body, "T-cred-v1")
+    req["cred_hash"] = hashlib.sha256(canonical(body)).hexdigest()
+    signed["cred_hash"] = req["cred_hash"]
+    req["signature"] = world.keys[scenario["agent"]].sign(signed, "T-req-v1")
+    assert world.gateway("protected").handle(req)["key"] == "expiry"
 
 
 def test_revoked_after_first_success_and_backend_exception():
@@ -105,13 +138,23 @@ def test_cross_domain_credential_denied():
     assert world.gateway("protected").handle(req)["key"] == "domain"
 
 
+def test_unknown_constraint_kind_denied():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank", {"transfer": {"upper_amount": 50000}})
+    req = world._sign(world.keys[agent], agent, cred, "transfer", scenario["params"])
+    assert world.gateway("protected").handle(req)["key"] == "limits"
+
+
 def test_same_nonce_concurrent_copies_only_one_allowed():
     _, gw, _, req = setup_world()
     results = []
     threads = [threading.Thread(target=lambda: results.append(gw.handle(copy.deepcopy(req)))) for _ in range(2)]
     [t.start() for t in threads]
     [t.join() for t in threads]
-    assert sum(r["allowed"] for r in results) == 1
+    assert sum(r["allowed"] for r in results) == 1, ([r["reason"] for r in results],
+        [b["data"].get("error") for b in gw.ledger.blocks if b["data"].get("event") == "outcome"])
 
 
 def test_ledger_hash_signature_anchor_and_truncation():
@@ -122,14 +165,29 @@ def test_ledger_hash_signature_anchor_and_truncation():
     assert ledger.verify(anchor) is None
     ledger.tamper_and_rehash(1, {"agent": "changed", "action": "x", "allowed": True})
     assert ledger.verify() == 1
-    del ledger.blocks[2:]
-    assert ledger.verify(anchor) == 2
+    intact = Ledger(KeyPair())
+    for n in range(4):
+        intact.append({"agent": str(n), "action": "x", "allowed": True})
+    intact_anchor = intact.head()
+    del intact.blocks[2:]
+    assert intact.verify(intact_anchor) == 2
 
 
 def test_empty_and_genesis_ledger_verify():
     ledger = Ledger()
     assert ledger.verify() is None
     assert ledger.head()[0] == 0
+    ledger.blocks.clear()
+    assert ledger.verify() is None
+
+
+def test_concurrent_ledger_appends_keep_chain_valid():
+    ledger = Ledger()
+    threads = [threading.Thread(target=lambda i=i: ledger.append(
+        {"agent": str(i), "action": "x", "allowed": True})) for i in range(50)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert ledger.verify() is None
 
 
 def test_canonical_rejects_non_json_nan():

@@ -30,7 +30,7 @@ This project demonstrates a stronger model:
 - Every agent holds an **Ed25519 key pair**.
 - Every agent carries an **issuer-signed permission credential** describing exactly what it may do.
 - Every request is **signed** by the agent and checked by a **gateway** before it reaches the target system.
-- Every decision (allow or deny) is appended to a **hash-chained ledger** (blockchain-style), making the audit trail tamper-evident.
+- Every decision (allow or deny) is appended to a **tamper-evident, signed, hash-chained ledger**.
 
 ## The Problem
 
@@ -67,22 +67,23 @@ This project demonstrates a stronger model:
 
 For every request the gateway verifies:
 
-1. **Issuer signature**: the credential was signed by a trusted issuer.
-2. **Revocation**: the credential has not been revoked.
-3. **Expiry**: the credential is within its validity window, including the not-before time.
-4. **Domain**: the credential and request audience match this gateway.
-5. **Owner**: the credential belongs to the requesting agent.
-6. **Request signature**: the request was signed by the key named in the credential.
-7. **Action scope**: the requested action is permitted by the credential.
-8. **Limits**: the request is within configured limits (e.g. amount thresholds).
-9. **Replay and freshness**: the nonce is new and the signed timestamp is within 60 seconds.
+1. **Shape**: required request and credential fields have valid types.
+2. **Issuer signature**: the credential was signed by a trusted issuer.
+3. **Revocation**: the credential has not been revoked.
+4. **Expiry**: the credential is within its validity window, including the not-before time.
+5. **Domain**: the credential and request audience match this gateway.
+6. **Request signature**: the request and credential hash were signed by the key named in the credential.
+7. **Owner**: the credential belongs to the requesting agent.
+8. **Action scope**: the requested action is permitted by the credential and an action backend exists.
+9. **Limits**: the request is within configured limits (e.g. amount thresholds).
+10. **Replay and freshness**: the nonce is new and the signed timestamp is within 60 seconds.
 
 ## Protected vs. Unprotected Mode
 
 - **Protected mode** runs the full gateway pipeline described above.
 - **Unprotected mode** mimics existing pipelines: it whitelists agents **by name only**, with no cryptographic verification.
 
-Running the same scenarios in both modes makes the security gap visible: attacks that succeed in unprotected mode are blocked in protected mode.
+Running the same scenarios in both modes makes the security gap visible. The dashboard also shows misuse inside an agent's valid scope and stolen private keys as losses the gateway cannot stop.
 
 ## Supported Domains
 
@@ -95,6 +96,8 @@ Running the same scenarios in both modes makes the security gap visible: attacks
 | Smart-city traffic | Agents controlling signals or reporting incidents |
 
 ## Project Structure
+
+Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.github/workflows/`, and `scripts/` alongside the core gateway and domain specs.
 
 ```
 .
@@ -112,6 +115,25 @@ Running the same scenarios in both modes makes the security gap visible: attacks
 | `domains/` | One module per domain, each exposing a `SPEC`, plus the scenario runner |
 | `app.py` | Interactive Streamlit dashboard |
 | `demo.py` | Command-line demo comparing unprotected vs. protected behavior |
+| `incidents.py`, `story.py`, `ui.py` | Incident mappings, narrative, and dashboard components |
+| `tests/`, `.github/` | Security tests and continuous integration |
+| `scripts/benchmark.py` | Latency, throughput, and ledger verification benchmark |
+
+## Threat Model
+
+| Category | Coverage or assumption |
+|---|---|
+| Defended | Forged credentials, request impersonation, out-of-scope actions, invalid limits, stale or replayed requests, revoked passes, and edits to signed ledger blocks |
+| Not defended | A genuine agent misusing an allowed action, a stolen agent private key, compromised issuer keys, or harmful behavior fully within granted permissions |
+| Key theft | Agent and issuer private keys remain secret; stolen signing keys can impersonate their owners |
+| Issuer compromise | The issuer's public key is trusted; compromise of its signing key permits forged credentials |
+| Revocation distribution | Revocation state is checked in-process and is not synchronized across separate gateway instances |
+| Clock skew | Requests allow a 60-second freshness window; credentials allow 5 seconds before `not_before` |
+| Nonce storage | Replay state is an in-memory map and is lost when the gateway process restarts |
+
+## Limitations
+
+This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions.
 
 ## Getting Started
 

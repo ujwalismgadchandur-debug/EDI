@@ -24,13 +24,16 @@ mode = "protected" if protected else "naive"
 key = f"{domain}-{mode}"
 if st.session_state.get("key") != key or rerun:
     st.session_state.key = key
-        st.session_state.res = run_all(spec, mode)
-        st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head() if mode == "protected" else None
+    st.session_state.res = run_all(spec, mode)
+    st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head() if mode == "protected" else None
 res = st.session_state.res
 
 
-def replay(spec, sc):
+@st.cache_resource(show_spinner=False)
+def replay(domain_name, scenario_id):
     """Run one scenario through both gateways with the same request."""
+    spec = ALL[domain_name]
+    sc = next(s for s in spec["scenarios"] if s["id"] == scenario_id)
     w = World(spec)
     req = w.build_request(sc)
     out = {}
@@ -38,7 +41,11 @@ def replay(spec, sc):
         gw = w.gateway(m)
         if sc["kind"] == "replay":
             gw.handle(req)
-        out[m] = (gw.trace(req), gw.handle(dict(req)) if sc["kind"] != "replay" else gw.handle(dict(req)))
+        trace = gw.trace(req)
+        if sc["kind"] == "replay":
+            gw.handle(dict(req))
+            trace = gw.trace(req)
+        out[m] = (trace, gw.handle(dict(req)))
     return req, out
 
 
@@ -58,7 +65,7 @@ with tab_start:
     who_pick = st.radio("Who is calling?", list(choices), horizontal=True, key="start-who")
     ssc = next(s for s in corp["scenarios"] if s["title"] == choices[who_pick])
     st.html(story.who(ssc["kind"]))
-    _, sout = replay(corp, ssc)
+    _, sout = replay("Corporate Expenses", ssc["id"])
     l, r = st.columns(2)
     l.html(ui.side("Without protection: name check only", False))
     l.html(ui.pipeline(sout["naive"][0], False))
@@ -133,7 +140,7 @@ with tab_lab:
     lsc = next(s for s in attacks if s["title"] == lab_title)
     st.html(ui.attack_steps(lsc["kind"]))
     st.caption(f"Attack type: {ui.KIND_NAME[lsc['kind']]}. {lsc['story']}")
-    lreq, lout = replay(lspec, lsc)
+    lreq, lout = replay(lab_domain, lsc["id"])
     a, b = st.columns(2)
     a.html(ui.side("Without protection: name check only", False))
     a.html(ui.pipeline(lout["naive"][0], False))
@@ -149,11 +156,11 @@ with tab_inc:
     for inc in INCIDENTS:
         st.html(ui.incident_card(inc))
         with st.expander("Replay a similar attack in our gateway"):
-            dname, stitle = inc["demo"]
+            dname, scenario_id = inc["demo"]
             dsp = ALL[dname]
-            dsc = next(s for s in dsp["scenarios"] if s["title"] == stitle)
-            st.caption(f"Closest demo scenario: {dname} - {stitle}")
-            _, o = replay(dsp, dsc)
+            dsc = next(s for s in dsp["scenarios"] if s["id"] == scenario_id)
+            st.caption(f"Closest demo scenario: {dname} - {dsc['title']}")
+            _, o = replay(dname, dsc["id"])
             x, y = st.columns(2)
             x.html(ui.side("Without protection", False))
             x.html(ui.outcome(o["naive"][1]["allowed"], True))

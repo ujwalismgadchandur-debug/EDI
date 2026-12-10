@@ -6,7 +6,7 @@ from core.keys import KeyPair, canonical
 from core.credentials import Issuer
 from core.gateway import Gateway
 
-ATTACKS = {"overreach", "spoof", "forged", "expired", "revoked", "replay"}
+ATTACKS = {"overreach", "spoof", "forged", "expired", "revoked", "replay", "inscope", "stolen_key"}
 
 
 class World:

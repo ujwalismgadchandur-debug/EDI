@@ -265,11 +265,11 @@ div[data-testid="stMetric"]:hover{
   100%{transform:scale(1)}
 }
 
-/* Blockchain chain */
+/* tamper-evident, signed, hash-chained ledger chain */
 .chain{display:flex;gap:0;overflow-x:auto;padding:12px 2px 20px;}
 .chain::-webkit-scrollbar{height:8px;}
 .chain::-webkit-scrollbar-thumb{background:rgba(224,75,99,.28);border-radius:8px;}
-/* Blockchain blocks — subtle hover */
+/* tamper-evident, signed, hash-chained ledger blocks — subtle hover */
 .blk{
   flex:0 0 158px;
   background:linear-gradient(145deg,rgba(15,23,42,.92),rgba(9,14,28,.92));
@@ -455,10 +455,13 @@ def hero(protected, spec, res):
     n_att = sum(1 for r in res["rows"] if r["attack"])
 
     if protected:
-        head = "Every attack stopped."
-        body = "Each request was verified against a signed credential, its scope, and its limits. Legitimate work still passed through."
-        num, lbl = res["saved"], f"{e(spec['unit'])} protected from {n_att} attacks"
-        sub = "Loss: ₹0"
+        any_allowed_attack = any(r["attack"] and r["allowed"] for r in res["rows"])
+        n_stopped = sum(1 for r in res["rows"] if r["attack"] and not r["allowed"])
+        head = "Some attacks got through." if any_allowed_attack else "Every stoppable attack was stopped."
+        body = ("Some harmful actions stayed within a valid pass or used a stolen key. Those are outside what this gateway can stop."
+                if any_allowed_attack else "Requests were checked against signed credentials, scope, and limits. Legitimate work still passed through.")
+        num, lbl = res["saved"], f"{e(spec['unit'])} protected from {n_stopped} attacks"
+        sub = f"Loss: {e(spec['unit'])}{inr(res['lost'])}"
     else:
         head = "The agents were fooled."
         body = "The system checks only the agent’s name. Anyone using that identity gets access, regardless of what they request."
@@ -508,13 +511,17 @@ def lanes(res, protected):
             "expired": "expired pass",
             "revoked": "revoked pass",
             "replay": "replayed",
+            "inscope": "within valid scope",
+            "stolen_key": "stolen key",
         }[sc["kind"]]
+        limitation = ('<div class="why">Outside what this gateway can stop.</div>'
+                      if protected and not sc.get("gateway_stops", True) else "")
 
         out.append(
             f'<div class="lane" style="--c:{c}">'
             f'<div><div class="t">{e(sc["title"])}</div>'
             f'<div class="a">{e(sc["story"])}</div>'
-            f'<div class="why">{"Allowed" if allowed else "Blocked"}: {e(r["reason"])}</div></div>'
+            f'<div class="why">{"Allowed" if allowed else "Blocked"}: {e(r["reason"])}</div>{limitation}</div>'
             f'<div class="track">{gate}<div class="end {cls}">{end}</div>'
             f'<div class="pill {motion}" style="--d:{i * 0.18:.2f}s">{label}</div></div></div>'
         )
@@ -528,10 +535,11 @@ def chain(led, bad):
         d = b["data"]
         name = d.get("agent", "genesis")
         act = d.get("action", "start")
+        event = d.get("event", "")
         mark = "" if d.get("allowed") is None else ("✓ " if d["allowed"] else "✕ ")
         parts.append(
             f'<div class="blk {"bad" if isbad else ""}">'
-            f'<b>#{b["index"]} {e(str(name))}</b>{mark}{e(str(act))}<br>'
+            f'<b>#{b["index"]} {e(str(name))}</b>{mark}{e(str(act))} {e(str(event))}<br>'
             f'<code>{b["hash"][:10]}…</code></div>'
         )
         parts.append(f'<div class="link {"bad" if isbad else ""}"></div>')
@@ -540,7 +548,7 @@ def chain(led, bad):
 
 BRAND = (
     '<div class="brand"><div class="mk">🔐</div>'
-    '<div class="nm">Trusted Identity Verification for Autonomous AI Agents using Blockchain</div>'
+    '<div class="nm">Trusted Identity Verification for Autonomous AI Agents · Tamper-evident signed ledger</div>'
     '<div class="tg">Verifies who an AI agent is and what it is authorised to do before it acts.</div></div>'
 )
 
@@ -604,9 +612,12 @@ ATTACK_STEPS = {
     "expired": ["Finds an old pass that has run out", "Uses it with the agent's real key"],
     "revoked": ["Uses a pass that was cancelled after a compromise", "Hopes the system never checks the cancel list"],
     "replay": ["Captures a real, correctly signed request", "Sends the exact same message again later"],
+    "inscope": ["Uses a genuine agent and valid pass", "Keeps the request inside every signed limit", "Misuses an action the pass permits"],
+    "stolen_key": ["Steals the agent's private key", "Signs an otherwise valid request", "Acts as the genuine agent until the key is revoked"],
 }
 KIND_NAME = {"spoof": "Impersonation", "forged": "Forged pass", "overreach": "Overreach / injected instruction",
-             "expired": "Expired pass", "revoked": "Revoked pass", "replay": "Replay"}
+             "expired": "Expired pass", "revoked": "Revoked pass", "replay": "Replay",
+             "inscope": "Misuse within scope", "stolen_key": "Stolen private key"}
 
 
 def attack_steps(kind):
@@ -659,7 +670,7 @@ def landing():
             '<div class="ringbox"><div class="ring"></div><div class="lk a">🔒</div><div class="lk b">🔒</div><div class="pkt"></div></div>'
             '<h1>AGENT IDENTITY</h1>'
             '<div class="sub">VERIFY · AUTHORISE · RECORD</div>'
-            '<div class="foot"><b>Trusted Identity Verification for Autonomous AI Agents using Blockchain</b>'
+            '<div class="foot"><b>Trusted Identity Verification for Autonomous AI Agents with a tamper-evident, signed, hash-chained ledger</b>'
             'Checks who an AI agent is, and what it may do, before it acts.</div></div>')
 
 

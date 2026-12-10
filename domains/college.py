@@ -28,3 +28,15 @@ SPEC = {
              action="publish_result", params={}, impact=1, story="Old message resent."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(title="Genuine grading agent misuses its scope", kind="inscope", agent="grading-agent",
+         action="set_marks", params={"student": "S-444", "marks": 99}, impact=1,
+         story="A genuine agent makes a harmful choice within its authorized range."),
+    dict(title="Stolen grading agent private key", kind="stolen_key", agent="grading-agent",
+         action="set_marks", params={"student": "S-444", "marks": 99}, impact=1,
+         story="The attacker has stolen the key and can produce valid signatures."),
+])
+for _i, _sc in enumerate(SPEC["scenarios"], 1):
+    _sc["id"] = f"college-{_i:02d}"
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

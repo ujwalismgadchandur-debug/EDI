@@ -7,8 +7,13 @@ from domains.base import run_all
 def test_protected_blocks_all_attacks_and_allows_legit(name):
     res = run_all(ALL[name], "protected")
     for r in res["rows"]:
-        assert r["allowed"] == (not r["attack"]), r["scenario"]["title"]
-    assert res["lost"] == 0
+        if r["scenario"]["kind"] in {"inscope", "stolen_key"}:
+            assert r["scenario"]["gateway_stops"] is False
+            assert r["allowed"] is True
+        else:
+            assert r["allowed"] == (not r["attack"]), r["scenario"]["title"]
+    assert res["lost"] == sum(r["scenario"]["impact"] for r in res["rows"]
+                               if r["scenario"]["kind"] in {"inscope", "stolen_key"})
 
 
 @pytest.mark.parametrize("name", list(ALL))

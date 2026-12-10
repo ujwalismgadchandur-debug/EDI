@@ -29,3 +29,15 @@ SPEC = {
              story="Attacker self-issues a credential to harvest KYC data."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(title="Genuine transfer agent misuses its limit", kind="inscope", agent="transfer-agent",
+         action="transfer", params={"amount": 30000, "to": "ATTACKER"}, impact=30000,
+         story="A genuine agent acts maliciously while staying within its pass limit."),
+    dict(title="Stolen transfer agent private key", kind="stolen_key", agent="transfer-agent",
+         action="transfer", params={"amount": 30000, "to": "ATTACKER"}, impact=30000,
+         story="The attacker has stolen the key and can produce valid signatures."),
+])
+for _i, _sc in enumerate(SPEC["scenarios"], 1):
+    _sc["id"] = f"bank-{_i:02d}"
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

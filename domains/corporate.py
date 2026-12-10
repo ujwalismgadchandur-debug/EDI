@@ -33,3 +33,15 @@ SPEC = {
              story="Captured approval message sent again."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(title="Genuine approver misuses its limit", kind="inscope", agent="approver-agent",
+         action="approve_expense", params={"amount": 4500}, impact=4500,
+         story="A genuine agent acts maliciously while staying within its pass limit."),
+    dict(title="Stolen approver private key", kind="stolen_key", agent="approver-agent",
+         action="approve_expense", params={"amount": 4500}, impact=4500,
+         story="The attacker has stolen the key and can produce valid signatures."),
+])
+for _i, _sc in enumerate(SPEC["scenarios"], 1):
+    _sc["id"] = f"corporate-{_i:02d}"
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

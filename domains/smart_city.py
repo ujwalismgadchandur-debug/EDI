@@ -24,3 +24,15 @@ SPEC = {
              story="Compromised agent revoked, still accepted by whitelist."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(title="Genuine signal agent misuses its timing scope", kind="inscope", agent="signal-agent",
+         action="set_timing", params={"junction": "J-9", "green": 80}, impact=1,
+         story="A genuine agent chooses a harmful setting that remains within its authorized range."),
+    dict(title="Stolen signal agent private key", kind="stolen_key", agent="signal-agent",
+         action="set_timing", params={"junction": "J-9", "green": 80}, impact=1,
+         story="The attacker has stolen the key and can produce valid signatures."),
+])
+for _i, _sc in enumerate(SPEC["scenarios"], 1):
+    _sc["id"] = f"smart-city-{_i:02d}"
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

@@ -29,3 +29,15 @@ SPEC = {
              story="Compromised agent was revoked, but whitelist ignores that."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(title="Genuine billing agent misuses its limit", kind="inscope", agent="billing-agent",
+         action="raise_bill", params={"patient": "P-909", "amount": 90000}, impact=90000,
+         story="A genuine agent raises a harmful bill within its authorized limit."),
+    dict(title="Stolen billing agent private key", kind="stolen_key", agent="billing-agent",
+         action="raise_bill", params={"patient": "P-909", "amount": 90000}, impact=90000,
+         story="The attacker has stolen the key and can produce valid signatures."),
+])
+for _i, _sc in enumerate(SPEC["scenarios"], 1):
+    _sc["id"] = f"hospital-{_i:02d}"
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}
