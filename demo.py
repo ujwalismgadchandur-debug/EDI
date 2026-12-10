@@ -1,6 +1,7 @@
 """CLI before/after demo across all domains."""
 from domains import ALL
 from domains.base import run_all
+from core.anchor import verify_against_anchor
 
 
 def main():
@@ -33,7 +34,7 @@ def main():
         led = res["gateway"].ledger
         anchor = res["anchor"]
         trusted_key = led.public_key
-        print(f"  intact before {label}: {led.verify(expected_head=anchor, trusted_public_key=trusted_key) is None}")
+        print(f"  intact before {label}: {verify_against_anchor(led, anchor, trusted_key) is None}")
         if label == "edit":
             led.tamper(2, {"event": "edited by insider"})
         elif label == "edit and rehash":
@@ -41,7 +42,7 @@ def main():
         else:
             del led.blocks[max(1, len(led.blocks) - 2):]
         print(f"  first failed block after {label}: "
-              f"{led.verify(expected_head=anchor, trusted_public_key=trusted_key)}")
+              f"{verify_against_anchor(led, anchor, trusted_key)}")
 
 
 if __name__ == "__main__":

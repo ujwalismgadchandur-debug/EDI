@@ -27,7 +27,8 @@ class Gateway:
             raw = b"invalid-json-params"
         return hashlib.sha256(raw).hexdigest()
 
-    def __init__(self, issuer_public_hex, is_revoked, ledger_key, backend_actions, whitelist, mode="protected", domain=""):
+    def __init__(self, issuer_public_hex, is_revoked, ledger_key, backend_actions, whitelist,
+                 mode="protected", domain="", anchor=None, anchor_interval=50):
         self.issuer_public_hex = issuer_public_hex
         self.is_revoked = is_revoked
         self.actions = dict(backend_actions)
@@ -36,6 +37,11 @@ class Gateway:
         self.domain = domain
         self.ledger_key = ledger_key
         self.ledger = Ledger(self.ledger_key)
+        if isinstance(anchor_interval, bool) or not isinstance(anchor_interval, int) or anchor_interval < 1:
+            raise ValueError("anchor_interval must be a positive integer")
+        self.anchor = anchor
+        self.anchor_interval = anchor_interval
+        self._last_anchor_block_count = 0
         self.plain_log = []
         self.seen_nonces = {}
         self.nonce_lock = threading.Lock()
@@ -45,6 +51,21 @@ class Gateway:
         self._suppressed_denials = 0
         self._last_denied_summary = None
         self._denied_summary_index = None
+
+    def publish_anchor(self):
+        """Publish the current signed head to the configured anchor on demand."""
+        if self.anchor is None:
+            return None
+        signed_head = self.ledger.export_head()
+        self.anchor.publish(signed_head)
+        self._last_anchor_block_count = len(self.ledger.blocks)
+        return signed_head
+
+    def _append_ledger(self, data):
+        self.ledger.append(data)
+        if (self.anchor is not None
+                and len(self.ledger.blocks) - self._last_anchor_block_count >= self.anchor_interval):
+            self.publish_anchor()
 
     @staticmethod
     def _ledger_text(value):
@@ -66,14 +87,14 @@ class Gateway:
                 self._denial_times.popleft()
             if len(self._denial_times) < 1000:
                 self._denial_times.append(now)
-                self.ledger.append(entry)
+                self._append_ledger(entry)
                 return
             self._denial_times.append(now)
             self._suppressed_denials += 1
             if self._last_denied_summary is None or now - self._last_denied_summary >= 60:
                 self._last_denied_summary = now
                 self._suppressed_denials = 1
-                self.ledger.append({"event": "denied-summary", "count": self._suppressed_denials,
+                self._append_ledger({"event": "denied-summary", "count": self._suppressed_denials,
                                     "agent": "gateway", "action": "denied requests",
                                     "allowed": False, "reason": "denial flood summarized"})
                 self._denied_summary_index = len(self.ledger.blocks) - 1
@@ -82,6 +103,10 @@ class Gateway:
                     {"event": "denied-summary", "count": self._suppressed_denials,
                      "agent": "gateway", "action": "denied requests",
                      "allowed": False, "reason": "denial flood summarized"})
+                if self.anchor is not None:
+                    current_head = self.anchor.latest()
+                    if current_head and current_head.get("index", -1) >= self._denied_summary_index:
+                        self.publish_anchor()
 
     STEPS = [
         ("shape", "Is the request well formed?"),
@@ -250,7 +275,7 @@ class Gateway:
         agent, action = req["agent_id"], req["action"]
         if self.mode == "protected":
             try:
-                self.ledger.append({"event": "intent", "agent": self._ledger_text(agent),
+                self._append_ledger({"event": "intent", "agent": self._ledger_text(agent),
                                     "action": self._ledger_text(action), "allowed": True,
                                     "reason": "authorized", "params_hash": self._params_hash(params)})
             except Exception:
@@ -260,7 +285,7 @@ class Gateway:
         except Exception as exc:
             if self.mode == "protected":
                 try:
-                    self.ledger.append({"event": "outcome", "agent": self._ledger_text(agent),
+                    self._append_ledger({"event": "outcome", "agent": self._ledger_text(agent),
                                         "action": self._ledger_text(action), "allowed": False,
                                         "reason": "backend error", "error": type(exc).__name__})
                 except Exception:
@@ -268,7 +293,7 @@ class Gateway:
             return False, "backend error", None, "backend"
         if self.mode == "protected":
             try:
-                self.ledger.append({"event": "outcome", "agent": self._ledger_text(agent),
+                self._append_ledger({"event": "outcome", "agent": self._ledger_text(agent),
                                     "action": self._ledger_text(action), "allowed": True,
                                     "reason": "success"})
             except Exception:

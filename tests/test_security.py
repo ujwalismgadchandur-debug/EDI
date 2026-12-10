@@ -7,6 +7,7 @@ import pytest
 from core.keys import KeyPair, canonical
 from core.ledger import Ledger, verify_anchor
 from core.gateway import FRESHNESS_WINDOW
+from core.anchor import FileAnchor, MemoryAnchor, verify_against_anchor
 from domains import ALL
 from domains.base import World
 
@@ -347,6 +348,48 @@ def test_persistent_ledger_save_and_load(tmp_path):
     loaded.append({"agent": "agent-2", "action": "read", "allowed": False})
     assert len(path.read_text(encoding="utf-8").splitlines()) == 3
     assert Ledger(signing_key=key, path=path).verify() is None
+
+
+def test_anchors_detect_truncation_and_ledger_key_swap():
+    world = World(ALL["Bank"])
+    anchor = MemoryAnchor()
+    gateway = world.gateway("protected", anchor=anchor, anchor_interval=2)
+    scenario = next(sc for sc in ALL["Bank"]["scenarios"] if sc["kind"] == "legit")
+    request = world.build_request(scenario)
+    assert gateway.handle(request)["allowed"]
+    gateway.publish_anchor()
+    assert verify_against_anchor(gateway.ledger, anchor, gateway.ledger.public_key) is None
+
+    attacker_ledger = Ledger(KeyPair())
+    assert verify_against_anchor(attacker_ledger, anchor, gateway.ledger.public_key) is not None
+
+    gateway.ledger.blocks.pop()
+    assert verify_against_anchor(gateway.ledger, anchor, gateway.ledger.public_key) is not None
+
+
+def test_file_anchor_rejects_forged_latest_line(tmp_path):
+    world = World(ALL["Bank"])
+    gateway = world.gateway("protected")
+    anchor = FileAnchor(tmp_path / "heads.jsonl")
+    anchor.publish(gateway.ledger.export_head())
+    assert verify_against_anchor(gateway.ledger, anchor, gateway.ledger.public_key) is None
+
+    forged = anchor.latest()
+    forged["sig"] = "00" * 64
+    anchor.publish(forged)
+    assert verify_against_anchor(gateway.ledger, anchor, gateway.ledger.public_key) is not None
+
+
+def test_gateway_publishes_anchor_after_configured_block_interval():
+    world = World(ALL["Bank"])
+    anchor = MemoryAnchor()
+    gateway = world.gateway("protected", anchor=anchor, anchor_interval=2)
+    request = world.build_request(next(sc for sc in ALL["Bank"]["scenarios"]
+                                       if sc["kind"] == "legit"))
+    assert gateway.handle(request)["allowed"]
+    assert anchor.latest()["index"] == 1
+    gateway.publish_anchor()
+    assert anchor.latest()["index"] == gateway.ledger.head()[0]
 
 
 def test_concurrent_ledger_appends_keep_chain_valid():

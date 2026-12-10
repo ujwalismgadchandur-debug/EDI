@@ -6,6 +6,7 @@ import ui
 import story
 from domains.base import World, ATTACKS, LIMITS
 from incidents import INCIDENTS
+from core.anchor import verify_against_anchor
 
 st.set_page_config(page_title="Trusted Agent Identity", page_icon="🔐", layout="wide")
 st.html(ui.CSS)
@@ -121,7 +122,7 @@ with tab_demo:
         led = res["gateway"].ledger
         anchor = st.session_state.ledger_anchor
         trusted_key = st.session_state.ledger_trusted_public_key
-        bad = led.verify(expected_head=anchor, trusted_public_key=trusted_key)
+        bad = verify_against_anchor(led, anchor, trusted_key)
         if bad is None:
             st.success("Chain verified. No entry has been changed.")
         else:
