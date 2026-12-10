@@ -125,23 +125,24 @@ Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.githu
 |---|---|
 | Defended | Forged credentials, request impersonation, out-of-scope actions, invalid limits, stale or replayed requests, revoked passes, and edits to signed ledger blocks |
 | Not defended | A genuine agent misusing an allowed action, a stolen agent private key, compromised issuer keys, or harmful behavior fully within granted permissions |
-| Key theft | Agent and issuer private keys remain secret; stolen signing keys can impersonate their owners |
+| Key theft | Agent, issuer, and ledger signing keys remain secret; stolen signing keys can impersonate their owners or replace a ledger chain |
 | Ledger signing key | The ledger signing key lives in the gateway process. An attacker who steals it can re-sign a replacement chain; anchoring and a pinned public key are the only mitigation provided here |
 | Decision details | Reason strings reveal which check failed |
 | Issuer compromise | The issuer's public key is trusted; compromise of its signing key permits forged credentials |
 | Revocation distribution | Revocation state is checked in-process and is not synchronized across separate gateway instances |
 | Clock skew | Requests allow a 60-second freshness window; credentials allow 5 seconds before `not_before` |
 | Process-local state | Rate limits and replay nonces are per process; both reset when the gateway process restarts and are not shared across instances |
+| Persistent ledger restart | Reloading a JSONL ledger requires the same signing key; starting with a new random key fails verification. The signing key must be persisted and protected separately |
 
 ## Limitations
 
-This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger defaults to in-memory storage; optional JSONL persistence requires the original signing key to reload and verify the file. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions.
+This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger defaults to in-memory storage; optional JSONL persistence requires the original signing key to reload and verify the file. Restarting without that key fails verification, so deployments must persist and protect the key separately. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions. Scenario impact values are illustrative assumptions, not observed losses; hospital harm or fine estimates are reported separately from monetary totals.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.9+
+- Python 3.11+
 - `pip`
 
 ### Installation

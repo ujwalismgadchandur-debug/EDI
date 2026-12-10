@@ -79,12 +79,13 @@ def test_denial_strings_are_truncated_in_ledger():
 def test_denial_flood_emits_summary_block():
     _, gw, _, _ = setup_world()
     request = {"agent_id": "x" * 129}
-    results = [gw.handle(request) for _ in range(1005)]
+    results = [gw.handle(request) for _ in range(1100)]
     assert all(not result["allowed"] and result["reason"] == "malformed request" for result in results)
     denied = [block["data"] for block in gw.ledger.blocks if block["data"].get("event") == "denied"]
     summaries = [block["data"] for block in gw.ledger.blocks if block["data"].get("event") == "denied-summary"]
     assert len(denied) == 1000
-    assert len(summaries) == 1 and summaries[0]["count"] == 1
+    assert len(summaries) == 1 and summaries[0]["count"] == 100
+    assert gw.ledger.verify() is None
 
 
 def test_limits_missing_negative_nan_string_bool_and_bounds():
@@ -264,6 +265,22 @@ def test_unknown_constraint_kind_denied():
     cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank", {"transfer": {"upper_amount": 50000}})
     req = world._sign(world.keys[agent], agent, cred, "transfer", scenario["params"])
     assert world.gateway("protected").handle(req)["key"] == "limits"
+
+
+def test_trace_distinguishes_scope_from_missing_backend():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    gw = world.gateway("protected")
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank",
+                              {"missing_action": {}})
+    missing_backend = world._sign(world.keys[agent], agent, cred, "missing_action", {})
+    step = next(s for s in gw.trace(missing_backend) if s["key"] == "scope")
+    assert "backend unavailable" in step["detail"]
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank", {})
+    out_of_scope = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 1, "to": "A"})
+    step = next(s for s in gw.trace(out_of_scope) if s["key"] == "scope")
+    assert "outside granted scope" in step["detail"]
 
 
 def test_same_nonce_concurrent_copies_only_one_allowed():

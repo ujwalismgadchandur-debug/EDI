@@ -461,13 +461,13 @@ def hero(protected, spec, res):
         body = ("Some harmful actions stayed within a valid pass or used a stolen key. Those are outside what this gateway can stop."
                 if any_allowed_attack else "Requests were checked against signed credentials, scope, and limits. Legitimate work still passed through.")
         num = res["lost"]
-        lbl = f"{e(spec['unit_label'])} lost to {n_att} attacks"
-        sub = f"Protected {e(spec['unit_symbol'])}{inr(res['saved'])} {e(spec['unit_label'])} from blocked attacks."
+        lbl = f"Illustrative assumed {e(spec['unit_label'])} impact across {n_att} scenarios"
+        sub = f"Illustrative assumed impact blocked: {e(spec['unit_symbol'])}{inr(res['saved'])} {e(spec['unit_label'])}."
     else:
         head = "The agents were fooled."
         body = "The system checks only the agent’s name. Anyone using that identity gets access, regardless of what they request."
         num = res["lost"]
-        lbl = f"{e(spec['unit_label'])} lost to {n_att} attacks"
+        lbl = f"Illustrative assumed {e(spec['unit_label'])} impact across {n_att} scenarios"
         sub = "Enable protection in the sidebar to watch the same attacks fail."
 
     unit = e(spec["unit_symbol"])

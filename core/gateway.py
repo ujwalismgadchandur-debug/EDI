@@ -44,6 +44,7 @@ class Gateway:
         self._denial_times = deque()
         self._suppressed_denials = 0
         self._last_denied_summary = None
+        self._denied_summary_index = None
 
     @staticmethod
     def _ledger_text(value):
@@ -70,12 +71,17 @@ class Gateway:
             self._denial_times.append(now)
             self._suppressed_denials += 1
             if self._last_denied_summary is None or now - self._last_denied_summary >= 60:
-                count = self._suppressed_denials
-                self._suppressed_denials = 0
                 self._last_denied_summary = now
-                self.ledger.append({"event": "denied-summary", "count": count,
+                self._suppressed_denials = 1
+                self.ledger.append({"event": "denied-summary", "count": self._suppressed_denials,
                                     "agent": "gateway", "action": "denied requests",
                                     "allowed": False, "reason": "denial flood summarized"})
+                self._denied_summary_index = len(self.ledger.blocks) - 1
+            else:
+                self.ledger.update_block_data(self._denied_summary_index,
+                    {"event": "denied-summary", "count": self._suppressed_denials,
+                     "agent": "gateway", "action": "denied requests",
+                     "allowed": False, "reason": "denial flood summarized"})
 
     STEPS = [
         ("shape", "Is the request well formed?"),
@@ -178,6 +184,13 @@ class Gateway:
                     return f"{param}={val} below minimum {cv}"
             return None
 
+        def scope():
+            if req["action"] not in body["allowed_actions"]:
+                return f"action '{req['action']}' outside granted scope"
+            if req["action"] not in self.actions:
+                return f"backend unavailable for action '{req['action']}'"
+            return None
+
         checks = {
             "shape": lambda: None,
             "issuer": lambda: None if credential_signature_valid(cred, self.issuer_public_hex) else "credential not signed by trusted issuer",
@@ -186,7 +199,7 @@ class Gateway:
             "domain": lambda: "credential domain does not match gateway domain" if body["domain"] != self.domain else None,
             "owner": lambda: None if body["agent_id"] == req["agent_id"] and body["credential_id"] == req["credential_id"] else "credential belongs to a different agent or credential id",
             "sig": lambda: None if verify(body["public_key"], signed, req["signature"], "T-req-v1") and req["cred_hash"] == hashlib.sha256(canonical(body)).hexdigest() else "request signature does not match agent key or credential body (impersonation)",
-            "scope": lambda: None if req["action"] in body["allowed_actions"] and req["action"] in self.actions else f"action '{req['action']}' outside granted scope or backend unavailable",
+            "scope": scope,
             "limits": limits,
             "replay": lambda: "request audience does not match gateway domain" if req["aud"] != self.domain else ("request timestamp outside freshness window" if abs(time.time() - req["ts"]) > FRESHNESS_WINDOW else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None)),
         }

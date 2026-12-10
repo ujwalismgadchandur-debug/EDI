@@ -63,9 +63,30 @@ class Ledger:
                     os.fsync(stream.fileno())
             self.blocks.append(block)
 
+    def update_block_data(self, index, data):
+        """Update an in-progress aggregate entry and re-sign its chain suffix."""
+        canonical(data)
+        with self._lock:
+            updated = [dict(block) for block in self.blocks]
+            updated[index]["data"] = data
+            for i in range(index, len(updated)):
+                block = updated[i]
+                block["prev"] = updated[i - 1]["hash"] if i else "0" * 64
+                block["hash"] = _hash(block["index"], block["ts"], block["data"], block["prev"])
+                block["sig"] = self.signing_key.sign(block["hash"], "T-ledger-v1")
+            if self.path is not None:
+                temp_path = self.path.with_name(self.path.name + ".tmp")
+                with temp_path.open("wb") as stream:
+                    for block in updated:
+                        stream.write(canonical(block) + b"\n")
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.replace(temp_path, self.path)
+            self.blocks = updated
+
     def verify(self, expected_head=None, trusted_public_key=None):
         """Return None if intact, else the first broken or missing block index."""
-        trusted = trusted_public_key or self.public_key
+        trusted = self.public_key if trusted_public_key is None else trusted_public_key
         prev = "0" * 64
         for i, b in enumerate(self.blocks):
             try:
