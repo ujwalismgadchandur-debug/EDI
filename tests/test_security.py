@@ -5,7 +5,7 @@ import time
 import pytest
 
 from core.keys import KeyPair, canonical
-from core.ledger import Ledger
+from core.ledger import Ledger, verify_anchor
 from domains import ALL
 from domains.base import World
 
@@ -199,6 +199,24 @@ def test_ledger_hash_signature_anchor_and_truncation():
     intact_anchor = intact.head()
     del intact.blocks[2:]
     assert intact.verify(intact_anchor) == 2
+
+
+def test_pinned_ledger_verification_and_signed_anchor():
+    trusted = KeyPair()
+    rogue = KeyPair()
+    ledger = Ledger(trusted)
+    ledger.append({"agent": "a", "action": "x", "allowed": True})
+    anchor = ledger.export_head()
+    assert verify_anchor(anchor, trusted.public_hex)
+    assert ledger.verify(expected_head=anchor, trusted_public_key=trusted.public_hex) is None
+    assert ledger.verify(trusted_public_key=rogue.public_hex) == 0
+    forged = {**anchor, "hash": "f" * 64}
+    assert not verify_anchor(forged, trusted.public_hex)
+    assert ledger.verify(expected_head=forged, trusted_public_key=trusted.public_hex) == forged["index"]
+
+    ledger.signing_key = rogue
+    ledger.append({"agent": "b", "action": "x", "allowed": True})
+    assert ledger.verify(expected_head=anchor, trusted_public_key=trusted.public_hex) == anchor["index"] + 1
 
 
 def test_empty_and_genesis_ledger_verify():

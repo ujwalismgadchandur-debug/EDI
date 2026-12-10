@@ -9,6 +9,20 @@ def _hash(index, ts, data, prev):
     return hashlib.sha256(canonical([index, ts, data, prev])).hexdigest()
 
 
+def verify_anchor(anchor, trusted_public_key):
+    """Check that a signed chain head was issued by the pinned ledger key."""
+    try:
+        if not isinstance(anchor, dict):
+            return False
+        payload = {"index": anchor["index"], "hash": anchor["hash"]}
+        return (anchor["public_key"] == trusted_public_key
+                and isinstance(anchor["index"], int) and anchor["index"] >= 0
+                and isinstance(anchor["hash"], str)
+                and verify(trusted_public_key, payload, anchor["sig"], "T-ledger-v1"))
+    except Exception:
+        return False
+
+
 class Ledger:
     def __init__(self, signing_key=None):
         self.signing_key = signing_key or KeyPair()
@@ -27,20 +41,26 @@ class Ledger:
             self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
                                 "hash": digest, "sig": self.signing_key.sign(digest, "T-ledger-v1")})
 
-    def verify(self, expected_head=None):
+    def verify(self, expected_head=None, trusted_public_key=None):
         """Return None if intact, else the first broken or missing block index."""
+        trusted = trusted_public_key or self.public_key
         prev = "0" * 64
         for i, b in enumerate(self.blocks):
             try:
                 if (b["index"] != i or b["prev"] != prev
                     or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"])
-                    or not verify(self.public_key, b["hash"], b["sig"], "T-ledger-v1")):
+                    or not verify(trusted, b["hash"], b["sig"], "T-ledger-v1")):
                     return i
             except Exception:
                 return i
             prev = b["hash"]
         if expected_head is not None:
-            index, digest = expected_head
+            if isinstance(expected_head, dict):
+                if not verify_anchor(expected_head, trusted):
+                    return expected_head.get("index", 0)
+                index, digest = expected_head["index"], expected_head["hash"]
+            else:
+                index, digest = expected_head
             if len(self.blocks) <= index:
                 return len(self.blocks)
             if self.blocks[index]["hash"] != digest:

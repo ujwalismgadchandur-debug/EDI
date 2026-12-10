@@ -32,6 +32,8 @@ key = f"{domain}-{mode}"
 if st.session_state.get("key") != key or rerun:
     st.session_state.key = key
     st.session_state.res = run_all(spec, mode, world=session_world(domain))
+    st.session_state.ledger_trusted_public_key = st.session_state.res["gateway"].ledger.public_key
+    st.session_state.ledger_anchor = st.session_state.res["anchor"]
 res = st.session_state.res
 
 
@@ -117,9 +119,9 @@ with tab_demo:
     st.markdown("### Audit ledger")
     if protected:
         led = res["gateway"].ledger
-        anchor = res.get("anchor")
-        expected_head = (anchor["index"], anchor["hash"]) if anchor else None
-        bad = led.verify(expected_head=expected_head) if expected_head else led.verify()
+        anchor = st.session_state.ledger_anchor
+        trusted_key = st.session_state.ledger_trusted_public_key
+        bad = led.verify(expected_head=anchor, trusted_public_key=trusted_key)
         if bad is None:
             st.success("Chain verified. No entry has been changed.")
         else:
@@ -137,6 +139,8 @@ with tab_demo:
             st.rerun()
         if b4.button("Restore ledger"):
             st.session_state.res = run_all(spec, mode, world=session_world(domain))
+            st.session_state.ledger_trusted_public_key = st.session_state.res["gateway"].ledger.public_key
+            st.session_state.ledger_anchor = st.session_state.res["anchor"]
             st.rerun()
     else:
         st.info("Without protection the log is a plain list anyone can edit without trace. Turn protection on to see the ledger.")
