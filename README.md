@@ -69,11 +69,13 @@ For every request the gateway verifies:
 
 1. **Issuer signature**: the credential was signed by a trusted issuer.
 2. **Revocation**: the credential has not been revoked.
-3. **Expiry**: the credential is still within its validity window.
-4. **Request signature**: the request was signed by the key named in the credential.
-5. **Action scope**: the requested action is permitted by the credential.
-6. **Limits**: the request is within configured limits (e.g. amount thresholds).
-7. **Replay**: the request has not been seen before.
+3. **Expiry**: the credential is within its validity window, including the not-before time.
+4. **Domain**: the credential and request audience match this gateway.
+5. **Owner**: the credential belongs to the requesting agent.
+6. **Request signature**: the request was signed by the key named in the credential.
+7. **Action scope**: the requested action is permitted by the credential.
+8. **Limits**: the request is within configured limits (e.g. amount thresholds).
+9. **Replay and freshness**: the nonce is new and the signed timestamp is within 60 seconds.
 
 ## Protected vs. Unprotected Mode
 

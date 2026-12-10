@@ -4,6 +4,7 @@ Limits are numeric and are checked against request parameters. Unknown constrain
 kinds and malformed values are denied.
 """
 import math
+import threading
 import time
 from .keys import verify
 from .credentials import credential_signature_valid
@@ -11,20 +12,23 @@ from .ledger import Ledger
 
 
 class Gateway:
-    def __init__(self, issuer, backend_actions, whitelist, mode="protected"):
+    def __init__(self, issuer, backend_actions, whitelist, mode="protected", domain=""):
         self.issuer = issuer
         self.actions = backend_actions
         self.whitelist = set(whitelist)
         self.mode = mode
+        self.domain = domain
         self.ledger = Ledger()
         self.plain_log = []
-        self.seen_nonces = set()
+        self.seen_nonces = {}
+        self.nonce_lock = threading.Lock()
 
     STEPS = [
         ("shape", "Is the request well formed?"),
         ("issuer", "Did the trusted issuer sign this pass?"),
         ("revoked", "Has the pass been revoked?"),
         ("expiry", "Is the pass still valid?"),
+        ("domain", "Is this pass meant for this system?"),
         ("owner", "Does the pass belong to this agent?"),
         ("sig", "Did this agent's own key sign the request?"),
         ("scope", "Is this action allowed by the pass?"),
@@ -47,9 +51,12 @@ class Gateway:
             return False
         body = cred["body"]
         required = {"credential_id": str, "agent_id": str, "public_key": str,
-                    "allowed_actions": dict, "expires_at": (int, float)}
-        return all(isinstance(body.get(k), typ) and not (k == "expires_at" and isinstance(body.get(k), bool))
-                   for k, typ in required.items()) and isinstance(cred.get("issuer_sig"), str)
+                    "allowed_actions": dict, "expires_at": (int, float), "not_before": (int, float),
+                    "domain": str}
+        return (all(isinstance(body.get(k), typ) and not (k in ("expires_at", "not_before") and isinstance(body.get(k), bool))
+                    for k, typ in required.items()) and isinstance(cred.get("issuer_sig"), str)
+                and isinstance(req.get("aud"), str) and isinstance(req.get("ts"), (int, float))
+                and not isinstance(req.get("ts"), bool) and math.isfinite(req.get("ts")))
 
     def trace(self, req):
         """Run checks without side effects; later checks are marked not reached."""
@@ -63,7 +70,7 @@ class Gateway:
             return [{"key": "name", "q": "Is the agent's name on the whitelist?", "ok": ok,
                      "detail": "agent_id on whitelist" if ok else "agent_id not on whitelist"}]
         cred, body = req["credential"], req["credential"]["body"]
-        signed = {k: req.get(k) for k in ("agent_id", "credential_id", "action", "params", "nonce")}
+        signed = {k: req.get(k) for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud")}
 
         def limits():
             constraints = body["allowed_actions"].get(req["action"], {})
@@ -90,12 +97,13 @@ class Gateway:
             "shape": lambda: None,
             "issuer": lambda: None if credential_signature_valid(cred, self.issuer.public_hex) else "credential not signed by trusted issuer",
             "revoked": lambda: "credential revoked" if body["credential_id"] in self.issuer.revoked else None,
-            "expiry": lambda: "credential expired" if body["expires_at"] < time.time() else None,
+            "expiry": lambda: "credential expired" if body["expires_at"] < time.time() else ("credential not yet valid" if time.time() < body["not_before"] - 5 else None),
+            "domain": lambda: "credential/request audience does not match gateway domain" if body["domain"] != self.domain or req["aud"] != self.domain else None,
             "owner": lambda: None if body["agent_id"] == req["agent_id"] else "credential belongs to a different agent",
             "sig": lambda: None if verify(body["public_key"], signed, req["signature"]) else "request signature does not match agent key (impersonation)",
             "scope": lambda: None if req["action"] in body["allowed_actions"] else f"action '{req['action']}' outside granted scope",
             "limits": limits,
-            "replay": lambda: "replayed request (nonce reused)" if req["nonce"] in self.seen_nonces else None,
+            "replay": lambda: "request timestamp outside freshness window" if abs(time.time() - req["ts"]) > 60 else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None),
         }
         out, failed = [], False
         for key, q in self.STEPS:
@@ -130,10 +138,20 @@ class Gateway:
         result = None
         if ok:
             try:
+                now = time.time()
+                pair = (safe["agent_id"], safe["nonce"])
+                with self.nonce_lock:
+                    self.seen_nonces = {k: v for k, v in self.seen_nonces.items() if now - v <= 60}
+                    if pair in self.seen_nonces:
+                        ok, reason, key = False, "replayed request (nonce reused)", "replay"
+                    else:
+                        self.seen_nonces[pair] = now
+                if not ok:
+                    raise RuntimeError("duplicate request")
                 result = self.actions[action](params)
-                self.seen_nonces.add(safe["nonce"])
             except Exception as exc:
-                ok, reason, key = False, f"backend error: {exc}", "backend"
+                if key != "replay":
+                    ok, reason, key = False, f"backend error: {exc}", "backend"
         entry = {"agent": agent, "action": action, "params": params, "allowed": ok, "reason": reason}
         if self.mode == "protected": self.ledger.append(entry)
         else: self.plain_log.append(entry)

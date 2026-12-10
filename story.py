@@ -90,7 +90,7 @@ WHO = {
 }
 
 CHECK1 = {"issuer", "owner", "sig"}
-CHECK2 = {"scope", "limits", "expiry", "revoked", "replay"}
+CHECK2 = {"scope", "limits", "expiry", "revoked", "replay", "domain"}
 
 
 def caught_badge(trace, protected_allowed):

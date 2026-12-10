@@ -1,5 +1,6 @@
 """Generic world builder + scenario runner shared by every domain."""
 import uuid
+import time
 from core.keys import KeyPair
 from core.credentials import Issuer
 from core.gateway import Gateway
@@ -17,11 +18,12 @@ class World:
             for a, d in spec["agents"].items()}
 
     def gateway(self, mode):
-        return Gateway(self.issuer, self.spec["actions"], self.spec["agents"].keys(), mode)
+        return Gateway(self.issuer, self.spec["actions"], self.spec["agents"].keys(), mode, domain=self.spec["name"])
 
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
-                "action": action, "params": params, "nonce": uuid.uuid4().hex}
+                "action": action, "params": params, "nonce": uuid.uuid4().hex,
+                "ts": time.time(), "aud": self.spec["name"]}
         return {**body, "credential": cred, "signature": keys.sign(body)}
 
     def build_request(self, sc):
