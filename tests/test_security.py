@@ -20,7 +20,7 @@ def setup_world(domain="Bank"):
 @pytest.mark.parametrize("field,value", [
     ("agent_id", "other"), ("credential_id", "other"), ("action", "other"),
     ("params", {"amount": 1, "to": "x"}), ("nonce", "other"), ("ts", 1),
-    ("aud", "other"), ("cred_hash", "0" * 64), ("signature", "00"),
+    ("aud", "other"), ("cred_hash", "0" * 64), ("signature", "00" * 64),
 ])
 def test_signed_request_field_mutation_denied_at_sig(field, value):
     _, gw, _, req = setup_world()
@@ -41,6 +41,52 @@ def test_malformed_requests_are_denied_and_logged(mutate):
     assert len(gw.ledger.blocks) == 2
 
 
+@pytest.mark.parametrize("mutate", [
+    lambda r: r.update(agent_id="a" * 129), lambda r: r.update(action="a" * 129),
+    lambda r: r.update(nonce="n" * 129), lambda r: r.update(aud="d" * 129),
+    lambda r: r.update(params={str(i): i for i in range(33)}),
+    lambda r: r.update(params={"x": "v" * 4097}),
+    lambda r: r.update(signature="z" * 128), lambda r: r.update(cred_hash="g" * 64),
+])
+def test_oversize_or_bad_hex_inputs_fail_shape(mutate):
+    _, gw, _, req = setup_world()
+    mutate(req)
+    out = gw.handle(req)
+    assert out["key"] == "shape" and out["allowed"] is False
+    assert gw.ledger.blocks[-1]["data"]["event"] == "denied"
+
+
+def test_allowed_actions_size_limit():
+    _, gw, _, req = setup_world()
+    req["credential"] = copy.deepcopy(req["credential"])
+    req["credential"]["body"]["allowed_actions"]["x" * 4100] = {}
+    assert gw.handle(req)["key"] == "shape"
+
+
+def test_denial_strings_are_truncated_in_ledger():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    constraint = "unknown_" + "x" * 300
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank",
+                              {"transfer": {constraint: 1}})
+    req = world._sign(world.keys[agent], agent, cred, "transfer", scenario["params"])
+    gw = world.gateway("protected")
+    assert gw.handle(req)["key"] == "limits"
+    assert len(gw.ledger.blocks[-1]["data"]["reason"]) == 128
+
+
+def test_denial_flood_emits_summary_block():
+    _, gw, _, _ = setup_world()
+    request = {"agent_id": "x" * 129}
+    results = [gw.handle(request) for _ in range(1005)]
+    assert all(not result["allowed"] and result["reason"] == "malformed request" for result in results)
+    denied = [block["data"] for block in gw.ledger.blocks if block["data"].get("event") == "denied"]
+    summaries = [block["data"] for block in gw.ledger.blocks if block["data"].get("event") == "denied-summary"]
+    assert len(denied) == 1000
+    assert len(summaries) == 1 and summaries[0]["count"] == 1
+
+
 def test_limits_missing_negative_nan_string_bool_and_bounds():
     world, gw, _, req = setup_world()
     sc = dict(agent="transfer-agent", kind="legit", action="transfer",
@@ -49,14 +95,14 @@ def test_limits_missing_negative_nan_string_bool_and_bounds():
     for value in (None, -1, "1", True, 50001):
         sc["params"] = {"amount": value, "to": "VENDOR-77"}
         request = world.build_request(sc)
-        assert gw.handle(request)["key"] == "limits"
+        assert gw.handle(request)["key"] == "limits", value
     request = world.build_request(sc)
     request["params"]["amount"] = float("nan")
     from core import gateway as gateway_module
     original_verify = gateway_module.verify
     gateway_module.verify = lambda *_args: True
     try:
-        assert gw.handle(request)["key"] == "limits"
+        assert gw.handle(request)["key"] == "shape"  # canonical JSON rejects NaN before policy evaluation
     finally:
         gateway_module.verify = original_verify
     sc["params"] = {"to": "VENDOR-77"}

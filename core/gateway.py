@@ -37,6 +37,42 @@ class Gateway:
         self.seen_nonces = {}
         self.nonce_lock = threading.Lock()
         self._call_times = {}
+        self.denial_lock = threading.Lock()
+        self._denial_times = deque()
+        self._suppressed_denials = 0
+        self._last_denied_summary = None
+
+    @staticmethod
+    def _ledger_text(value):
+        return str(value)[:128]
+
+    @staticmethod
+    def _hex_string(value, expected_length):
+        if not isinstance(value, str) or len(value) != expected_length:
+            return False
+        try:
+            return len(bytes.fromhex(value)) * 2 == expected_length
+        except ValueError:
+            return False
+
+    def _append_denial(self, entry):
+        now = time.time()
+        with self.denial_lock:
+            while self._denial_times and now - self._denial_times[0] >= 60:
+                self._denial_times.popleft()
+            if len(self._denial_times) < 1000:
+                self._denial_times.append(now)
+                self.ledger.append(entry)
+                return
+            self._denial_times.append(now)
+            self._suppressed_denials += 1
+            if self._last_denied_summary is None or now - self._last_denied_summary >= 60:
+                count = self._suppressed_denials
+                self._suppressed_denials = 0
+                self._last_denied_summary = now
+                self.ledger.append({"event": "denied-summary", "count": count,
+                                    "agent": "gateway", "action": "denied requests",
+                                    "allowed": False, "reason": "denial flood summarized"})
 
     STEPS = [
         ("shape", "Is the request well formed?"),
@@ -69,11 +105,27 @@ class Gateway:
             required = {"credential_id": str, "agent_id": str, "public_key": str,
                         "allowed_actions": dict, "expires_at": (int, float), "not_before": (int, float),
                         "domain": str, "issuer": str, "kid": str}
-            return (all(isinstance(body.get(k), typ) and not (k in ("expires_at", "not_before") and isinstance(body.get(k), bool))
-                        for k, typ in required.items()) and isinstance(cred.get("issuer_sig"), str)
-                    and isinstance(req.get("aud"), str) and isinstance(req.get("ts"), (int, float))
-                    and isinstance(req.get("cred_hash"), str)
-                    and not isinstance(req.get("ts"), bool) and math.isfinite(req.get("ts")))
+            if not isinstance(req.get("aud"), str) or not isinstance(req.get("ts"), (int, float)):
+                return False
+            if not isinstance(req.get("signature"), str) or not isinstance(req.get("cred_hash"), str):
+                return False
+            if not all(isinstance(body.get(k), typ)
+                       and not (k in ("expires_at", "not_before") and isinstance(body.get(k), bool))
+                       for k, typ in required.items()):
+                return False
+            if not isinstance(cred.get("issuer_sig"), str):
+                return False
+            if isinstance(req.get("ts"), bool) or not math.isfinite(req["ts"]):
+                return False
+            if any(len(req[k]) > 128 for k in ("agent_id", "action", "nonce", "aud")):
+                return False
+            if len(body["agent_id"]) > 128 or len(req["params"]) > 32:
+                return False
+            if len(canonical(req["params"])) > 4096 or len(canonical(body["allowed_actions"])) > 4096:
+                return False
+            if not Gateway._hex_string(req["signature"], 128) or not Gateway._hex_string(req["cred_hash"], 64):
+                return False
+            return True
         except Exception:
             return False
 
@@ -200,13 +252,14 @@ class Gateway:
                     ok, reason, key = False, "backend error", "backend"
                 if key == "backend" and self.mode == "protected":
                     self.ledger.append({"event": "outcome", "agent": agent, "action": action,
-                                        "allowed": False, "reason": reason, "error": str(exc)})
+                                        "allowed": False, "reason": reason, "error": self._ledger_text(str(exc))})
             if ok and self.mode == "protected":
                 self.ledger.append({"event": "outcome", "agent": agent, "action": action,
                                     "allowed": True, "reason": "success"})
-        entry = {"event": "denied" if not ok else "outcome", "agent": agent, "action": action,
-                 "params_hash": self._params_hash(params), "allowed": ok, "reason": reason}
+        entry = {"event": "denied" if not ok else "outcome", "agent": self._ledger_text(agent),
+                 "action": self._ledger_text(action), "params_hash": self._params_hash(params),
+                 "allowed": ok, "reason": self._ledger_text(reason)}
         if self.mode == "protected":
-            if not ok and key != "backend": self.ledger.append(entry)
+            if not ok and key != "backend": self._append_denial(entry)
         else: self.plain_log.append(entry)
         return {"allowed": ok, "reason": reason, "result": result, "key": key}
