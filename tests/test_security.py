@@ -164,9 +164,25 @@ def test_reserved_rate_limit_counts_only_requests_that_pass_checks():
     good1 = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 100, "to": "A"})
     assert gw.handle(good1)["allowed"]
     good2 = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 100, "to": "B"})
+    count_before = len(gw._call_times[(cred["body"]["credential_id"], "transfer")])
     trace = gw.trace(good2)
-    assert next(step for step in trace if step["key"] == "limits")["ok"] is True
+    assert next(step for step in trace if step["key"] == "limits")["ok"] is False
+    assert len(gw._call_times[(cred["body"]["credential_id"], "transfer")]) == count_before
     assert gw.handle(good2)["key"] == "limits"
+
+
+def test_trace_rejects_invalid_rate_limit_configuration():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    cred = world.issuer.issue(agent, world.keys[agent].public_hex, "Bank",
+                              {"transfer": {"max_calls_per_minute": 0}})
+    req = world._sign(world.keys[agent], agent, cred, "transfer", {"amount": 1, "to": "A"})
+    gw = world.gateway("protected")
+    step = next(step for step in gw.trace(req) if step["key"] == "limits")
+    assert step["ok"] is False
+    assert "invalid max_calls_per_minute" in step["detail"]
+    assert gw.handle(req)["key"] == "limits"
 
 
 def test_not_before_skew_boundary(monkeypatch):

@@ -151,7 +151,13 @@ class Gateway:
                 if not isinstance(ck, str):
                     return "unknown constraint kind"
                 if ck == "max_calls_per_minute":
-                    # Reserved request-rate constraint: enforced atomically in handle().
+                    if isinstance(cv, bool) or not isinstance(cv, int) or cv < 1:
+                        return "invalid max_calls_per_minute constraint"
+                    rate_key = (body["credential_id"], req["action"])
+                    with self.nonce_lock:
+                        calls = self._call_times.get(rate_key, ())
+                        if len(calls) >= cv:
+                            return "max_calls_per_minute exceeded"
                     continue
                 kind, sep, param = ck.partition("_")
                 if not sep or kind not in ("max", "min") or not param:
@@ -206,11 +212,11 @@ class Gateway:
         with self.nonce_lock:
             self.seen_nonces = {k: v for k, v in self.seen_nonces.items()
                                 if now - v <= 2 * FRESHNESS_WINDOW + 5}
-            for cid, timestamps in list(self._call_times.items()):
+            for rate_key, timestamps in list(self._call_times.items()):
                 while timestamps and now - timestamps[0] >= 60:
                     timestamps.popleft()
                 if not timestamps:
-                    del self._call_times[cid]
+                    del self._call_times[rate_key]
         safe = req if isinstance(req, dict) else {}
         agent, action, params = safe.get("agent_id"), safe.get("action"), safe.get("params")
         if not isinstance(agent, str): agent = ""
@@ -235,7 +241,8 @@ class Gateway:
                             cap = constraints.get("max_calls_per_minute") if isinstance(constraints, dict) else None
                             if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
                                 ok, reason, key = False, "invalid max_calls_per_minute constraint", "limits"
-                            calls = self._call_times.setdefault(body["credential_id"], deque())
+                            rate_key = (body["credential_id"], action)
+                            calls = self._call_times.setdefault(rate_key, deque())
                             if ok and cap is not None and len(calls) >= cap:
                                 ok, reason, key = False, "max_calls_per_minute exceeded", "limits"
                             if ok:
