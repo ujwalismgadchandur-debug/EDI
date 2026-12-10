@@ -24,7 +24,8 @@ mode = "protected" if protected else "naive"
 key = f"{domain}-{mode}"
 if st.session_state.get("key") != key or rerun:
     st.session_state.key = key
-    st.session_state.res = run_all(spec, mode)
+        st.session_state.res = run_all(spec, mode)
+        st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head() if mode == "protected" else None
 res = st.session_state.res
 
 
@@ -97,18 +98,26 @@ with tab_demo:
     st.markdown("### Audit ledger")
     if protected:
         led = res["gateway"].ledger
-        bad = led.verify()
+        anchor = st.session_state.get("anchored_head")
+        bad = led.verify(expected_head=anchor) if anchor else led.verify()
         if bad is None:
             st.success("Chain verified. No entry has been changed.")
         else:
             st.error(f"Tampering found at block {bad}. Every block after it is no longer trusted.")
         st.html(ui.chain(led, bad))
-        b1, b2, _ = st.columns([1, 1, 3])
+        b1, b2, b3, b4, _ = st.columns([1.15, 1.15, 1.25, 1, 2])
         if b1.button("Edit a past entry"):
             led.tamper(min(2, len(led.blocks) - 1), {"event": "edited by insider"})
             st.rerun()
-        if b2.button("Restore ledger"):
+        if b2.button("Edit and rehash"):
+            led.tamper_and_rehash(min(2, len(led.blocks) - 1), {"event": "edited and rehashed"})
+            st.rerun()
+        if b3.button("Delete last blocks"):
+            del led.blocks[max(1, len(led.blocks) - 2):]
+            st.rerun()
+        if b4.button("Restore ledger"):
             st.session_state.res = run_all(spec, mode)
+            st.session_state.anchored_head = st.session_state.res["gateway"].ledger.head()
             st.rerun()
     else:
         st.info("Without protection the log is a plain list anyone can edit without trace. Turn protection on to see the ledger.")

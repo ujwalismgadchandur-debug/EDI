@@ -1,35 +1,73 @@
-"""Tamper-evident hash-chained ledger (blockchain-style audit log)."""
+"""Tamper-evident, signed, hash-chained audit ledger."""
 import hashlib
-import json
+import threading
 import time
+from .keys import KeyPair, canonical, verify
 
 
 def _hash(index, ts, data, prev):
-    raw = json.dumps([index, ts, data, prev], sort_keys=True, default=str)
-    return hashlib.sha256(raw.encode()).hexdigest()
+    return hashlib.sha256(canonical([index, ts, data, prev])).hexdigest()
 
 
 class Ledger:
-    def __init__(self):
+    def __init__(self, signing_key=None):
+        self.signing_key = signing_key or KeyPair()
+        self.public_key = self.signing_key.public_hex
         self.blocks = []
-        self.append({"event": "genesis"})
+        self._lock = threading.Lock()
+        self.append({"event": "genesis", "agent": "genesis", "action": "start", "allowed": None})
 
     def append(self, data):
-        prev = self.blocks[-1]["hash"] if self.blocks else "0" * 64
-        idx = len(self.blocks)
-        ts = time.time()
-        self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
-                            "hash": _hash(idx, ts, data, prev)})
+        canonical(data)  # reject data that cannot be represented in the ledger
+        with self._lock:
+            prev = self.blocks[-1]["hash"] if self.blocks else "0" * 64
+            idx = len(self.blocks)
+            ts = time.time()
+            digest = _hash(idx, ts, data, prev)
+            self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
+                                "hash": digest, "sig": self.signing_key.sign(digest)})
 
-    def verify(self):
-        """Return None if intact, else index of the first broken block."""
+    def verify(self, expected_head=None):
+        """Return None if intact, else the first broken or missing block index."""
         prev = "0" * 64
-        for b in self.blocks:
-            if b["prev"] != prev or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"]):
-                return b["index"]
+        for i, b in enumerate(self.blocks):
+            try:
+                if (b["index"] != i or b["prev"] != prev
+                    or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"])
+                    or not verify(self.public_key, b["hash"], b["sig"])):
+                    return i
+            except Exception:
+                return i
             prev = b["hash"]
+        if expected_head is not None:
+            index, digest = expected_head
+            if len(self.blocks) <= index:
+                return len(self.blocks)
+            if self.blocks[index]["hash"] != digest:
+                return index
         return None
+
+    def head(self):
+        if not self.blocks:
+            return (-1, "0" * 64)
+        b = self.blocks[-1]
+        return (b["index"], b["hash"])
+
+    def export_head(self):
+        index, digest = self.head()
+        payload = {"index": index, "hash": digest}
+        return {**payload, "public_key": self.public_key,
+                "sig": self.signing_key.sign(payload)}
 
     def tamper(self, index, new_data):
         """Demo helper: silently edit a past entry."""
         self.blocks[index]["data"] = new_data
+
+    def tamper_and_rehash(self, index, new_data):
+        """Edit a block and recompute later hashes without valid signatures."""
+        canonical(new_data)
+        self.blocks[index]["data"] = new_data
+        for i in range(index, len(self.blocks)):
+            b = self.blocks[i]
+            b["prev"] = self.blocks[i - 1]["hash"] if i else "0" * 64
+            b["hash"] = _hash(b["index"], b["ts"], b["data"], b["prev"])
