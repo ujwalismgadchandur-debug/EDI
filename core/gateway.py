@@ -1,7 +1,10 @@
 """Verification gateway. Constraint grammar: ``max_<param>`` and ``min_<param>``.
 
-Limits are numeric and are checked against request parameters. Unknown constraint
-kinds and malformed values are denied.
+``max_<param>`` constraints reject negative request values; malformed or missing
+values are denied. ``max_calls_per_minute`` is reserved for per-action request
+rate limits. Requests are limited to 128-character identity/action/nonce/audience
+strings, 32 parameters, and 4096 canonical bytes for params and allowed actions.
+Replay nonces are retained for ``2 * FRESHNESS_WINDOW + 5`` seconds.
 """
 import math
 import hashlib

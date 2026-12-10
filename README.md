@@ -126,10 +126,12 @@ Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.githu
 | Defended | Forged credentials, request impersonation, out-of-scope actions, invalid limits, stale or replayed requests, revoked passes, and edits to signed ledger blocks |
 | Not defended | A genuine agent misusing an allowed action, a stolen agent private key, compromised issuer keys, or harmful behavior fully within granted permissions |
 | Key theft | Agent and issuer private keys remain secret; stolen signing keys can impersonate their owners |
+| Ledger signing key | The ledger signing key lives in the gateway process. An attacker who steals it can re-sign a replacement chain; anchoring and a pinned public key are the only mitigation provided here |
+| Decision details | Reason strings reveal which check failed |
 | Issuer compromise | The issuer's public key is trusted; compromise of its signing key permits forged credentials |
 | Revocation distribution | Revocation state is checked in-process and is not synchronized across separate gateway instances |
 | Clock skew | Requests allow a 60-second freshness window; credentials allow 5 seconds before `not_before` |
-| Nonce storage | Replay state is an in-memory map and is lost when the gateway process restarts |
+| Process-local state | Rate limits and replay nonces are per process; both reset when the gateway process restarts and are not shared across instances |
 
 ## Limitations
 
