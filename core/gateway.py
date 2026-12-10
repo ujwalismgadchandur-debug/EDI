@@ -207,6 +207,58 @@ class Gateway:
                 return False, step["detail"], step["key"]
         return True, "all checks passed", None
 
+    def _reserve(self, req):
+        """Atomically reserve a fresh nonce and an optional rate-limit slot."""
+        if self.mode != "protected":
+            return True, "reserved", None
+        now = time.time()
+        body = req["credential"]["body"]
+        pair = (req["agent_id"], req["nonce"])
+        constraints = body["allowed_actions"].get(req["action"], {})
+        cap = constraints.get("max_calls_per_minute") if isinstance(constraints, dict) else None
+        rate_key = (body["credential_id"], req["action"])
+        with self.nonce_lock:
+            if pair in self.seen_nonces:
+                return False, "replayed request (nonce reused)", "replay"
+            if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
+                return False, "invalid max_calls_per_minute constraint", "limits"
+            calls = self._call_times.setdefault(rate_key, deque())
+            if cap is not None and len(calls) >= cap:
+                return False, "max_calls_per_minute exceeded", "limits"
+            self.seen_nonces[pair] = now
+            calls.append(now)
+        return True, "reserved", None
+
+    def _execute(self, req, params):
+        """Write the intent, invoke the backend, and write its outcome."""
+        agent, action = req["agent_id"], req["action"]
+        if self.mode == "protected":
+            try:
+                self.ledger.append({"event": "intent", "agent": self._ledger_text(agent),
+                                    "action": self._ledger_text(action), "allowed": True,
+                                    "reason": "authorized", "params_hash": self._params_hash(params)})
+            except Exception:
+                return False, "ledger error", None, "ledger"
+        try:
+            result = self.actions[action](params)
+        except Exception as exc:
+            if self.mode == "protected":
+                try:
+                    self.ledger.append({"event": "outcome", "agent": self._ledger_text(agent),
+                                        "action": self._ledger_text(action), "allowed": False,
+                                        "reason": "backend error", "error": type(exc).__name__})
+                except Exception:
+                    return False, "ledger error", None, "ledger"
+            return False, "backend error", None, "backend"
+        if self.mode == "protected":
+            try:
+                self.ledger.append({"event": "outcome", "agent": self._ledger_text(agent),
+                                    "action": self._ledger_text(action), "allowed": True,
+                                    "reason": "success"})
+            except Exception:
+                return False, "ledger error", None, "ledger"
+        return True, "success", result, None
+
     def handle(self, req):
         now = time.time()
         with self.nonce_lock:
@@ -228,45 +280,17 @@ class Gateway:
             ok, reason, key = False, "malformed request", "shape"
         result = None
         if ok:
-            try:
-                now = time.time()
-                if self.mode == "protected":
-                    pair = (safe["agent_id"], safe["nonce"])
-                    with self.nonce_lock:
-                        if pair in self.seen_nonces:
-                            ok, reason, key = False, "replayed request (nonce reused)", "replay"
-                        else:
-                            body = safe["credential"]["body"]
-                            constraints = body["allowed_actions"].get(action, {})
-                            cap = constraints.get("max_calls_per_minute") if isinstance(constraints, dict) else None
-                            if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
-                                ok, reason, key = False, "invalid max_calls_per_minute constraint", "limits"
-                            rate_key = (body["credential_id"], action)
-                            calls = self._call_times.setdefault(rate_key, deque())
-                            if ok and cap is not None and len(calls) >= cap:
-                                ok, reason, key = False, "max_calls_per_minute exceeded", "limits"
-                            if ok:
-                                self.seen_nonces[pair] = now
-                                calls.append(now)
-                    if not ok:
-                        raise RuntimeError("request rejected by atomic replay or call limit")
-                if self.mode == "protected":
-                    self.ledger.append({"event": "intent", "agent": agent, "action": action,
-                                        "allowed": True, "reason": "authorized", "params_hash": self._params_hash(params)})
-                result = self.actions[action](params)
-            except Exception as exc:
-                if key not in ("replay", "limits"):
-                    ok, reason, key = False, "backend error", "backend"
-                if key == "backend" and self.mode == "protected":
-                    self.ledger.append({"event": "outcome", "agent": agent, "action": action,
-                                        "allowed": False, "reason": reason, "error": self._ledger_text(str(exc))})
-            if ok and self.mode == "protected":
-                self.ledger.append({"event": "outcome", "agent": agent, "action": action,
-                                    "allowed": True, "reason": "success"})
+            ok, reason, key = self._reserve(safe)
+            if ok:
+                ok, reason, result, key = self._execute(safe, params)
         entry = {"event": "denied" if not ok else "outcome", "agent": self._ledger_text(agent),
                  "action": self._ledger_text(action), "params_hash": self._params_hash(params),
                  "allowed": ok, "reason": self._ledger_text(reason)}
         if self.mode == "protected":
-            if not ok and key != "backend": self._append_denial(entry)
+            if not ok and key != "backend":
+                try:
+                    self._append_denial(entry)
+                except Exception:
+                    ok, reason, key = False, "ledger error", "ledger"
         else: self.plain_log.append(entry)
         return {"allowed": ok, "reason": reason, "result": result, "key": key}

@@ -239,6 +239,14 @@ def test_revoked_after_first_success_and_backend_exception():
     out = gw2.handle(req3)
     assert out["allowed"] is False and out["reason"].startswith("backend error")
     assert gw2.ledger.blocks[-1]["data"]["event"] == "outcome"
+    assert gw2.ledger.blocks[-1]["data"]["error"] == "RuntimeError"
+
+
+def test_ledger_failure_has_ledger_key_and_generic_reason(monkeypatch):
+    _, gw, _, req = setup_world()
+    monkeypatch.setattr(gw.ledger, "append", lambda _entry: (_ for _ in ()).throw(OSError("private path")))
+    out = gw.handle(req)
+    assert out == {"allowed": False, "reason": "ledger error", "result": None, "key": "ledger"}
 
 
 def test_cross_domain_credential_denied():
