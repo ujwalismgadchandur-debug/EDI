@@ -10,20 +10,20 @@ Gateway results use 1,000 legitimate Bank transfer requests. Latencies are per r
 
 | Mode | Median latency | p95 latency | Throughput (req/s) |
 |---|---:|---:|---:|
-| Gateway protected | 0.351 ms | 0.470 ms | 2,767.2 |
-| Gateway naive | 0.012 ms | 0.013 ms | 79,857.5 |
+| Gateway protected | 0.351 ms | 0.500 ms | 2,720.2 |
+| Gateway naive | 0.012 ms | 0.015 ms | 74,115.8 |
 
 Ledger verification times cover every signed block.
 
 | Ledger blocks | Verify time |
 |---:|---:|
-| 100 | 9.564 ms |
-| 1,000 | 103.007 ms |
-| 10,000 | 930.024 ms |
+| 100 | 13.650 ms |
+| 1,000 | 93.804 ms |
+| 10,000 | 954.280 ms |
 
-Ledger append throughput: 25,674.2 blocks/second over 10,000 in-memory appends.
-FileAnchor median publish time: 0.567 ms over 50 fsynced head publications.
-Persistent 10,000-block ledger load plus constructor verification: 962.591 ms.
-Persistent 10,000-block ledger standalone verification: 938.874 ms.
+Ledger append throughput: 24,403.7 blocks/second over 10,000 in-memory appends.
+FileAnchor median publish time: 0.535 ms over 50 fsynced head publications.
+Persistent 10,000-block ledger load plus constructor verification: 1020.857 ms.
+Persistent 10,000-block ledger standalone verification: 997.442 ms.
 
 These local measurements are not performance guarantees. `--quick` reduces gateway requests to 50; anchor publications remain at 50 and ledger checks remain at 10,000 blocks.

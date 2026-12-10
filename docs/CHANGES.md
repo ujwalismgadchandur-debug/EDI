@@ -17,5 +17,8 @@ The table summarizes the commits shown by `git log 476f89b~..HEAD`, in chronolog
 | `50b1ce7` | Dashboard paths had no automated smoke test. | Added AppTest coverage for domains, protection toggles, rerun, tampering and restore. |
 | `d297ded` | Request consistency was checked by a finite hand-written set of cases. | Added 500 fixed-seed mutated requests with backend, trace/handle and ledger integrity assertions. |
 | `6190a41` | Anchors were only exported signed heads retained in app state. | Added `MemoryAnchor` and fsynced `FileAnchor`, periodic/on-demand publishing, and anchor-object verification. |
+| `4409a3e` | Benchmarks omitted the machine and persistence/anchor costs. | Added Python/OS/CPU metadata, 10,000-block append throughput, fsynced anchor timing, and persistent ledger load/verification measurements. |
+| `2cdb0d8` | `ui.py` retained unused landing/banner assets and styles; the pipeline animation was slower. | Removed unused landing/banner code and CSS, gave incident/story tags distinct names, moved imports to the top, and shortened step/lane delays while preserving reduced-motion CSS. |
+| Polish CI task | CI covered only Python 3.11 and ran only pytest; README benchmark numbers were from an earlier run. | Add a Python 3.11/3.12/3.14 matrix with pip caching, tests, demo and quick benchmarks; refresh `benchmarks.md` and the README result table. |
 
-Later numbered tasks in this polish branch will extend this history with benchmark, UI and CI updates.
+Impact amounts remain illustrative scenario assumptions, not measured losses.
