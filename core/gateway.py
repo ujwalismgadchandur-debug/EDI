@@ -12,8 +12,9 @@ from .ledger import Ledger
 
 
 class Gateway:
-    def __init__(self, issuer, backend_actions, whitelist, mode="protected", domain=""):
-        self.issuer = issuer
+    def __init__(self, issuer_public_hex, is_revoked, backend_actions, whitelist, mode="protected", domain=""):
+        self.issuer_public_hex = issuer_public_hex
+        self.is_revoked = is_revoked
         self.actions = backend_actions
         self.whitelist = set(whitelist)
         self.mode = mode
@@ -22,6 +23,7 @@ class Gateway:
         self.plain_log = []
         self.seen_nonces = {}
         self.nonce_lock = threading.Lock()
+        self._call_times = {}
 
     STEPS = [
         ("shape", "Is the request well formed?"),
@@ -80,6 +82,11 @@ class Gateway:
                 if not isinstance(ck, str):
                     return "unknown constraint kind"
                 kind, sep, param = ck.partition("_")
+                if ck == "max_calls_per_minute":
+                    times = [t for t in self._call_times.get(body["credential_id"], []) if time.time() - t < 60]
+                    if len(times) >= cv:
+                        return "max_calls_per_minute exceeded"
+                    continue
                 if not sep or kind not in ("max", "min") or not param:
                     return f"unknown constraint kind: {ck}"
                 if param not in req["params"]:
@@ -95,13 +102,13 @@ class Gateway:
 
         checks = {
             "shape": lambda: None,
-            "issuer": lambda: None if credential_signature_valid(cred, self.issuer.public_hex) else "credential not signed by trusted issuer",
-            "revoked": lambda: "credential revoked" if body["credential_id"] in self.issuer.revoked else None,
+            "issuer": lambda: None if credential_signature_valid(cred, self.issuer_public_hex) else "credential not signed by trusted issuer",
+            "revoked": lambda: "credential revoked" if self.is_revoked(body["credential_id"]) else None,
             "expiry": lambda: "credential expired" if body["expires_at"] < time.time() else ("credential not yet valid" if time.time() < body["not_before"] - 5 else None),
             "domain": lambda: "credential/request audience does not match gateway domain" if body["domain"] != self.domain or req["aud"] != self.domain else None,
             "owner": lambda: None if body["agent_id"] == req["agent_id"] else "credential belongs to a different agent",
             "sig": lambda: None if verify(body["public_key"], signed, req["signature"]) else "request signature does not match agent key (impersonation)",
-            "scope": lambda: None if req["action"] in body["allowed_actions"] else f"action '{req['action']}' outside granted scope",
+            "scope": lambda: None if req["action"] in body["allowed_actions"] and req["action"] in self.actions else f"action '{req['action']}' outside granted scope or backend unavailable",
             "limits": limits,
             "replay": lambda: "request timestamp outside freshness window" if abs(time.time() - req["ts"]) > 60 else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None),
         }
@@ -148,11 +155,28 @@ class Gateway:
                         self.seen_nonces[pair] = now
                 if not ok:
                     raise RuntimeError("duplicate request")
+                if self.mode == "protected":
+                    self.ledger.append({"event": "intent", "agent": agent, "action": action,
+                                        "allowed": True, "reason": "authorized", "params_hash": __import__("hashlib").sha256(__import__("core.keys", fromlist=["canonical"]).canonical(params)).hexdigest()})
+                else:
+                    pass
+                if isinstance(req, dict) and isinstance(req.get("credential"), dict):
+                    cid = req["credential"]["body"].get("credential_id")
+                    if cid:
+                        self._call_times.setdefault(cid, []).append(time.time())
                 result = self.actions[action](params)
             except Exception as exc:
                 if key != "replay":
                     ok, reason, key = False, f"backend error: {exc}", "backend"
-        entry = {"agent": agent, "action": action, "params": params, "allowed": ok, "reason": reason}
-        if self.mode == "protected": self.ledger.append(entry)
+                if key == "backend" and self.mode == "protected":
+                    self.ledger.append({"event": "outcome", "agent": agent, "action": action,
+                                        "allowed": False, "reason": reason})
+            if ok and self.mode == "protected":
+                self.ledger.append({"event": "outcome", "agent": agent, "action": action,
+                                    "allowed": True, "reason": "success"})
+        entry = {"event": "denial" if not ok else "outcome", "agent": agent, "action": action,
+                 "params_hash": __import__("hashlib").sha256(__import__("core.keys", fromlist=["canonical"]).canonical(params)).hexdigest(), "allowed": ok, "reason": reason}
+        if self.mode == "protected":
+            if not ok and key != "backend": self.ledger.append(entry)
         else: self.plain_log.append(entry)
         return {"allowed": ok, "reason": reason, "result": result, "key": key}

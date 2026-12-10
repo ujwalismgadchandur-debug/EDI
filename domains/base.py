@@ -18,7 +18,8 @@ class World:
             for a, d in spec["agents"].items()}
 
     def gateway(self, mode):
-        return Gateway(self.issuer, self.spec["actions"], self.spec["agents"].keys(), mode, domain=self.spec["name"])
+        return Gateway(self.issuer.public_hex, self.issuer.revoked.__contains__, self.spec["actions"],
+                       self.spec["agents"].keys(), mode, domain=self.spec["name"])
 
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
