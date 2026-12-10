@@ -1,0 +1,137 @@
+import copy
+import threading
+
+import pytest
+
+from core.keys import KeyPair, canonical
+from core.ledger import Ledger
+from domains import ALL
+from domains.base import World
+
+
+def setup_world(domain="Bank"):
+    world = World(ALL[domain])
+    scenario = ALL[domain]["scenarios"][0]
+    return world, world.gateway("protected"), scenario, world.build_request(scenario)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("agent_id", "other"), ("credential_id", "other"), ("action", "other"),
+    ("params", {"amount": 1, "to": "x"}), ("nonce", "other"), ("ts", 1),
+    ("aud", "other"), ("cred_hash", "0" * 64),
+])
+def test_signed_request_field_mutation_denied_at_sig(field, value):
+    _, gw, _, req = setup_world()
+    req[field] = value
+    assert gw.handle(req)["key"] == "sig"
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda r: r.pop("action"), lambda r: r.update(params=[]),
+    lambda r: r.update(credential=None), lambda r: r.update(signature=4),
+    lambda r: r.update(nonce=None),
+])
+def test_malformed_requests_are_denied_and_logged(mutate):
+    _, gw, _, req = setup_world()
+    mutate(req)
+    out = gw.handle(req)
+    assert out["allowed"] is False and out["key"] == "shape"
+    assert len(gw.ledger.blocks) == 2
+
+
+def test_limits_missing_negative_nan_string_bool_and_bounds():
+    world, gw, _, req = setup_world()
+    sc = dict(agent="transfer-agent", kind="legit", action="transfer",
+              params={"amount": 12000, "to": "VENDOR-77"})
+    # A correctly signed request for each malformed policy value.
+    for value in (None, -1, float("nan"), "1", True, 50001):
+        sc["params"] = {"amount": value, "to": "VENDOR-77"}
+        request = world.build_request(sc)
+        assert gw.handle(request)["key"] == "limits"
+    sc["params"] = {"to": "VENDOR-77"}
+    assert gw.handle(world.build_request(sc))["key"] == "limits"
+    sc["params"] = {"amount": 50000, "to": "VENDOR-77"}
+    assert world.gateway("protected").handle(world.build_request(sc))["allowed"]
+
+
+def test_stale_request_denied():
+    agent = "transfer-agent"
+    world = World(ALL["Bank"])
+    req = world.build_request(ALL["Bank"]["scenarios"][0])
+    req["ts"] = 1
+    body = {k: req[k] for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
+    req["signature"] = world.keys[agent].sign(body, "T-req-v1")
+    assert world.gateway("protected").handle(req)["key"] == "replay"
+
+
+def test_not_before_skew_boundary(monkeypatch):
+    monkeypatch.setattr("core.gateway.time.time", lambda: 1000.0)
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    req = world.build_request(scenario)
+    req["credential"]["body"]["not_before"] = 1006.0
+    body = req["credential"]["body"]
+    req["credential"]["issuer_sig"] = world.issuer.keys.sign(body, "T-cred-v1")
+    from core.keys import canonical
+    import hashlib
+    req["cred_hash"] = hashlib.sha256(canonical(body)).hexdigest()
+    signed = {k: req[k] for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
+    req["signature"] = world.keys[scenario["agent"]].sign(signed, "T-req-v1")
+    gw = world.gateway("protected")
+    assert gw.handle(req)["key"] == "expiry"  # 5 seconds of skew are allowed; 6 are not
+    req = world.build_request(scenario)
+    assert world.gateway("protected").handle(req)["allowed"]
+
+
+def test_revoked_after_first_success_and_backend_exception():
+    world, gw, sc, req = setup_world()
+    assert gw.handle(req)["allowed"]
+    world.issuer.revoke(req["credential_id"])
+    req2 = world.build_request(sc)
+    assert gw.handle(req2)["key"] == "revoked"
+    world2, gw2, _, req3 = setup_world()
+    gw2.actions[req3["action"]] = lambda _params: (_ for _ in ()).throw(RuntimeError("backend boom"))
+    out = gw2.handle(req3)
+    assert out["allowed"] is False and out["reason"].startswith("backend error")
+    assert gw2.ledger.blocks[-1]["data"]["event"] == "outcome"
+
+
+def test_cross_domain_credential_denied():
+    world = World(ALL["Bank"])
+    scenario = ALL["Bank"]["scenarios"][0]
+    agent = scenario["agent"]
+    wrong = world.issuer.issue(agent, world.keys[agent].public_hex, "Other", world.creds[agent]["body"]["allowed_actions"])
+    req = world._sign(world.keys[agent], agent, wrong, scenario["action"], scenario["params"])
+    assert world.gateway("protected").handle(req)["key"] == "domain"
+
+
+def test_same_nonce_concurrent_copies_only_one_allowed():
+    _, gw, _, req = setup_world()
+    results = []
+    threads = [threading.Thread(target=lambda: results.append(gw.handle(copy.deepcopy(req)))) for _ in range(2)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sum(r["allowed"] for r in results) == 1
+
+
+def test_ledger_hash_signature_anchor_and_truncation():
+    ledger = Ledger(KeyPair())
+    for n in range(4):
+        ledger.append({"agent": str(n), "action": "x", "allowed": True})
+    anchor = ledger.head()
+    assert ledger.verify(anchor) is None
+    ledger.tamper_and_rehash(1, {"agent": "changed", "action": "x", "allowed": True})
+    assert ledger.verify() == 1
+    del ledger.blocks[2:]
+    assert ledger.verify(anchor) == 2
+
+
+def test_empty_and_genesis_ledger_verify():
+    ledger = Ledger()
+    assert ledger.verify() is None
+    assert ledger.head()[0] == 0
+
+
+def test_canonical_rejects_non_json_nan():
+    with pytest.raises(ValueError):
+        canonical(float("nan"))

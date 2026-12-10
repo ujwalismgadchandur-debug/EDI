@@ -1,5 +1,3 @@
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import pytest
 from domains import ALL
 from domains.base import run_all
@@ -30,8 +28,8 @@ def test_ledger_tamper_detected():
 
 def test_reasons_specific():
     res = run_all(ALL["Corporate Expenses"], "protected")
-    reasons = [r["reason"] for r in res["rows"]]
-    assert any("impersonation" in x for x in reasons)
-    assert any("exceeds limit" in x for x in reasons)
-    assert any("replayed" in x for x in reasons)
-    assert any("not signed by trusted issuer" in x for x in reasons)
+    keys = [r["key"] for r in res["rows"]]
+    assert "sig" in keys
+    assert "limits" in keys
+    assert "replay" in keys
+    assert "issuer" in keys
