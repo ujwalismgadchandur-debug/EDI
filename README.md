@@ -148,14 +148,30 @@ This demonstration does not distribute keys, credentials, or revocation updates 
 ### Installation
 
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
+git clone https://github.com/ujwalismgadchandur-debug/EDI.git
+cd EDI
+```
 
-# optional but recommended
-python -m venv venv
-source venv/bin/activate    # Windows: venv\Scripts\activate
+Create and install into a virtual environment. Run the commands for your shell.
 
-pip install -r requirements.txt
+**Windows PowerShell:**
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe demo.py
+.venv\Scripts\streamlit.exe run app.py
+```
+
+**Linux or macOS:**
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python demo.py
+.venv/bin/streamlit run app.py
 ```
 
 ## Usage
