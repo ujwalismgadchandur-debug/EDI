@@ -13,6 +13,8 @@ A verification gateway that sits between autonomous AI agents and the real syste
 - [Protected vs. Unprotected Mode](#protected-vs-unprotected-mode)
 - [Supported Domains](#supported-domains)
 - [Project Structure](#project-structure)
+- [Documentation](#documentation)
+- [Results](#results)
 - [Getting Started](#getting-started)
 - [Usage](#usage)
 - [Adding a New Domain](#adding-a-new-domain)
@@ -118,6 +120,30 @@ Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.githu
 | `incidents.py`, `story.py`, `ui.py` | Incident mappings, narrative, and dashboard components |
 | `tests/`, `.github/` | Security tests and continuous integration |
 | `scripts/benchmark.py` | Latency, throughput, and ledger verification benchmark |
+
+## Documentation
+
+- [Architecture and trust boundaries](docs/ARCHITECTURE.md)
+- [Algorithms and verification steps](docs/ALGORITHM.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Design comparison](docs/COMPARISON.md)
+- [Changes since the baseline](docs/CHANGES.md)
+- [Ledger anchoring](docs/ledger-anchoring.md)
+- [Benchmark report](benchmarks.md)
+
+## Results
+
+The current benchmark snapshot reports the following local measurements. See [benchmarks.md](benchmarks.md) for the environment and methodology; these are not performance guarantees.
+
+| Measurement | Result |
+|---|---:|
+| Protected gateway median latency | 0.335 ms/request |
+| Protected gateway p95 latency | 0.514 ms/request |
+| Protected gateway throughput | 2,768.9 requests/second |
+| Naive gateway median latency | 0.007 ms/request |
+| Ledger verification, 10,000 blocks | 979.011 ms |
+
+Scenario impact figures shown in the dashboard and CLI are **illustrative assumptions**, not measured financial losses. Hospital harm/fine estimates are reported separately and are not combined with monetary totals.
 
 ## Threat Model
 
