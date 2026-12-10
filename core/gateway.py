@@ -54,10 +54,11 @@ class Gateway:
         body = cred["body"]
         required = {"credential_id": str, "agent_id": str, "public_key": str,
                     "allowed_actions": dict, "expires_at": (int, float), "not_before": (int, float),
-                    "domain": str}
+                    "domain": str, "issuer": str, "kid": str}
         return (all(isinstance(body.get(k), typ) and not (k in ("expires_at", "not_before") and isinstance(body.get(k), bool))
                     for k, typ in required.items()) and isinstance(cred.get("issuer_sig"), str)
                 and isinstance(req.get("aud"), str) and isinstance(req.get("ts"), (int, float))
+                and isinstance(req.get("cred_hash"), str)
                 and not isinstance(req.get("ts"), bool) and math.isfinite(req.get("ts")))
 
     def trace(self, req):
@@ -72,7 +73,7 @@ class Gateway:
             return [{"key": "name", "q": "Is the agent's name on the whitelist?", "ok": ok,
                      "detail": "agent_id on whitelist" if ok else "agent_id not on whitelist"}]
         cred, body = req["credential"], req["credential"]["body"]
-        signed = {k: req.get(k) for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud")}
+        signed = {k: req.get(k) for k in ("agent_id", "credential_id", "action", "params", "nonce", "ts", "aud", "cred_hash")}
 
         def limits():
             constraints = body["allowed_actions"].get(req["action"], {})
@@ -106,8 +107,8 @@ class Gateway:
             "revoked": lambda: "credential revoked" if self.is_revoked(body["credential_id"]) else None,
             "expiry": lambda: "credential expired" if body["expires_at"] < time.time() else ("credential not yet valid" if time.time() < body["not_before"] - 5 else None),
             "domain": lambda: "credential/request audience does not match gateway domain" if body["domain"] != self.domain or req["aud"] != self.domain else None,
-            "owner": lambda: None if body["agent_id"] == req["agent_id"] else "credential belongs to a different agent",
-            "sig": lambda: None if verify(body["public_key"], signed, req["signature"]) else "request signature does not match agent key (impersonation)",
+            "owner": lambda: None if body["agent_id"] == req["agent_id"] and body["credential_id"] == req["credential_id"] else "credential belongs to a different agent or credential id",
+            "sig": lambda: None if verify(body["public_key"], signed, req["signature"], "T-req-v1") and req["cred_hash"] == __import__("hashlib").sha256(__import__("core.keys", fromlist=["canonical"]).canonical(body)).hexdigest() else "request signature does not match agent key or credential body (impersonation)",
             "scope": lambda: None if req["action"] in body["allowed_actions"] and req["action"] in self.actions else f"action '{req['action']}' outside granted scope or backend unavailable",
             "limits": limits,
             "replay": lambda: "request timestamp outside freshness window" if abs(time.time() - req["ts"]) > 60 else ("replayed request (nonce reused)" if (req["agent_id"], req["nonce"]) in self.seen_nonces else None),

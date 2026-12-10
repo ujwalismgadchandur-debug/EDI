@@ -1,7 +1,8 @@
 """Generic world builder + scenario runner shared by every domain."""
 import uuid
 import time
-from core.keys import KeyPair
+import hashlib
+from core.keys import KeyPair, canonical
 from core.credentials import Issuer
 from core.gateway import Gateway
 
@@ -24,8 +25,9 @@ class World:
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
                 "action": action, "params": params, "nonce": uuid.uuid4().hex,
-                "ts": time.time(), "aud": self.spec["name"]}
-        return {**body, "credential": cred, "signature": keys.sign(body)}
+                "ts": time.time(), "aud": self.spec["name"],
+                "cred_hash": hashlib.sha256(canonical(cred["body"])).hexdigest()}
+        return {**body, "credential": cred, "signature": keys.sign(body, "T-req-v1")}
 
     def build_request(self, sc):
         a, kind = sc["agent"], sc["kind"]

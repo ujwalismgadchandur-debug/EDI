@@ -25,7 +25,7 @@ class Ledger:
             ts = time.time()
             digest = _hash(idx, ts, data, prev)
             self.blocks.append({"index": idx, "ts": ts, "data": data, "prev": prev,
-                                "hash": digest, "sig": self.signing_key.sign(digest)})
+                                "hash": digest, "sig": self.signing_key.sign(digest, "T-ledger-v1")})
 
     def verify(self, expected_head=None):
         """Return None if intact, else the first broken or missing block index."""
@@ -34,7 +34,7 @@ class Ledger:
             try:
                 if (b["index"] != i or b["prev"] != prev
                     or b["hash"] != _hash(b["index"], b["ts"], b["data"], b["prev"])
-                    or not verify(self.public_key, b["hash"], b["sig"])):
+                    or not verify(self.public_key, b["hash"], b["sig"], "T-ledger-v1")):
                     return i
             except Exception:
                 return i
@@ -57,7 +57,7 @@ class Ledger:
         index, digest = self.head()
         payload = {"index": index, "hash": digest}
         return {**payload, "public_key": self.public_key,
-                "sig": self.signing_key.sign(payload)}
+                "sig": self.signing_key.sign(payload, "T-ledger-v1")}
 
     def tamper(self, index, new_data):
         """Demo helper: silently edit a past entry."""
