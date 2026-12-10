@@ -5,7 +5,7 @@ def _result(p): return "Results published"
 SPEC = {
     "name": "College / University", "icon": "🎓",
     "blurb": "Agents mark attendance, enter grades and publish results.",
-    "unit": "records",
+    "unit_symbol": "", "unit_label": "records",
     "actions": {"mark_attendance": _att, "set_marks": _marks, "publish_result": _result},
     "agents": {
         "attendance-agent": {"role": "Attendance only", "allowed": {"mark_attendance": {}}},
@@ -28,3 +28,21 @@ SPEC = {
              action="publish_result", params={}, impact=1, story="Old message resent."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(id="grading-tricked-wrong-student", title="Tricked grading agent gives 100 to the wrong student", kind="inscope", agent="grading-agent",
+         action="set_marks", params={"student": "S-777", "marks": 100}, impact=1,
+         story="Valid range, valid role."),
+    dict(id="results-key-stolen", title="Stolen results key publishes results early", kind="stolen_key", agent="results-agent",
+         action="publish_result", params={}, impact=1,
+         story="Genuine key and pass."),
+    dict(id="stolen-grading-key-over-limit", title="Stolen grading key tries marks of 300", kind="overreach", agent="grading-agent",
+         action="set_marks", params={"student": "S-777", "marks": 300}, impact=1,
+         story="Even with the real key, the pass limit blocks it."),
+])
+_SCENARIO_IDS = ["attendance-present", "attendance-changes-marks", "spoofed-grading-100",
+                 "invalid-marks-450", "replay-result-publish", "grading-tricked-wrong-student",
+                 "results-key-stolen", "stolen-grading-key-over-limit"]
+for _sc, _id in zip(SPEC["scenarios"], _SCENARIO_IDS):
+    _sc["id"] = _id
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

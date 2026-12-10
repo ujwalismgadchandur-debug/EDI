@@ -13,6 +13,8 @@ A verification gateway that sits between autonomous AI agents and the real syste
 - [Protected vs. Unprotected Mode](#protected-vs-unprotected-mode)
 - [Supported Domains](#supported-domains)
 - [Project Structure](#project-structure)
+- [Documentation](#documentation)
+- [Results](#results)
 - [Getting Started](#getting-started)
 - [Usage](#usage)
 - [Adding a New Domain](#adding-a-new-domain)
@@ -30,7 +32,7 @@ This project demonstrates a stronger model:
 - Every agent holds an **Ed25519 key pair**.
 - Every agent carries an **issuer-signed permission credential** describing exactly what it may do.
 - Every request is **signed** by the agent and checked by a **gateway** before it reaches the target system.
-- Every decision (allow or deny) is appended to a **hash-chained ledger** (blockchain-style), making the audit trail tamper-evident.
+- Every decision (allow or deny) is appended to a **tamper-evident, signed, hash-chained ledger**.
 
 ## The Problem
 
@@ -67,20 +69,23 @@ This project demonstrates a stronger model:
 
 For every request the gateway verifies:
 
-1. **Issuer signature**: the credential was signed by a trusted issuer.
-2. **Revocation**: the credential has not been revoked.
-3. **Expiry**: the credential is still within its validity window.
-4. **Request signature**: the request was signed by the key named in the credential.
-5. **Action scope**: the requested action is permitted by the credential.
-6. **Limits**: the request is within configured limits (e.g. amount thresholds).
-7. **Replay**: the request has not been seen before.
+1. **Shape**: required request and credential fields have valid types.
+2. **Issuer signature**: the credential was signed by a trusted issuer.
+3. **Revocation**: the credential has not been revoked.
+4. **Expiry**: the credential is within its validity window, including the not-before time.
+5. **Domain**: the credential and request audience match this gateway.
+6. **Request signature**: the request and credential hash were signed by the key named in the credential.
+7. **Owner**: the credential belongs to the requesting agent.
+8. **Action scope**: the requested action is permitted by the credential and an action backend exists.
+9. **Limits**: the request is within configured limits (e.g. amount thresholds).
+10. **Replay and freshness**: the nonce is new and the signed timestamp is within 60 seconds.
 
 ## Protected vs. Unprotected Mode
 
 - **Protected mode** runs the full gateway pipeline described above.
 - **Unprotected mode** mimics existing pipelines: it whitelists agents **by name only**, with no cryptographic verification.
 
-Running the same scenarios in both modes makes the security gap visible: attacks that succeed in unprotected mode are blocked in protected mode.
+Running the same scenarios in both modes makes the security gap visible. The dashboard also shows misuse inside an agent's valid scope and stolen private keys as losses the gateway cannot stop.
 
 ## Supported Domains
 
@@ -93,6 +98,8 @@ Running the same scenarios in both modes makes the security gap visible: attacks
 | Smart-city traffic | Agents controlling signals or reporting incidents |
 
 ## Project Structure
+
+Key project files include `incidents.py`, `story.py`, `ui.py`, `tests/`, `.github/workflows/`, and `scripts/` alongside the core gateway and domain specs.
 
 ```
 .
@@ -110,25 +117,91 @@ Running the same scenarios in both modes makes the security gap visible: attacks
 | `domains/` | One module per domain, each exposing a `SPEC`, plus the scenario runner |
 | `app.py` | Interactive Streamlit dashboard |
 | `demo.py` | Command-line demo comparing unprotected vs. protected behavior |
+| `incidents.py`, `story.py`, `ui.py` | Incident mappings, narrative, and dashboard components |
+| `tests/`, `.github/` | Security tests and continuous integration |
+| `scripts/benchmark.py` | Latency, throughput, and ledger verification benchmark |
+
+## Documentation
+
+- [Architecture and trust boundaries](docs/ARCHITECTURE.md)
+- [Algorithms and verification steps](docs/ALGORITHM.md)
+- [Threat model](docs/THREAT_MODEL.md)
+- [Design comparison](docs/COMPARISON.md)
+- [Changes since the baseline](docs/CHANGES.md)
+- [Ledger anchoring](docs/ledger-anchoring.md)
+- [Benchmark report](benchmarks.md)
+
+## Results
+
+The current benchmark snapshot reports the following local measurements. See [benchmarks.md](benchmarks.md) for the environment and methodology; these are not performance guarantees.
+
+| Measurement | Result |
+|---|---:|
+| Protected gateway median latency | 0.351 ms/request |
+| Protected gateway p95 latency | 0.500 ms/request |
+| Protected gateway throughput | 2,720.2 requests/second |
+| Naive gateway median latency | 0.012 ms/request |
+| Ledger verification, 10,000 blocks | 954.280 ms |
+| Ledger append throughput | 24,403.7 blocks/second |
+| File anchor median publish | 0.535 ms |
+| Persistent ledger load and constructor verification, 10,000 blocks | 1,020.857 ms |
+| Persistent ledger standalone verification, 10,000 blocks | 997.442 ms |
+
+Scenario impact figures shown in the dashboard and CLI are **illustrative assumptions**, not measured financial losses. Hospital harm/fine estimates are reported separately and are not combined with monetary totals.
+
+## Threat Model
+
+| Category | Coverage or assumption |
+|---|---|
+| Defended | Forged credentials, request impersonation, out-of-scope actions, invalid limits, stale or replayed requests, revoked passes, and edits to signed ledger blocks |
+| Not defended | A genuine agent misusing an allowed action, a stolen agent private key, compromised issuer keys, or harmful behavior fully within granted permissions |
+| Key theft | Agent, issuer, and ledger signing keys remain secret; stolen signing keys can impersonate their owners or replace a ledger chain |
+| Ledger signing key | The ledger signing key lives in the gateway process. An attacker who steals it can re-sign a replacement chain; anchoring and a pinned public key are the only mitigation provided here |
+| Decision details | Reason strings reveal which check failed |
+| Issuer compromise | The issuer's public key is trusted; compromise of its signing key permits forged credentials |
+| Revocation distribution | Revocation state is checked in-process and is not synchronized across separate gateway instances |
+| Clock skew | Requests allow a 60-second freshness window; credentials allow 5 seconds before `not_before` |
+| Process-local state | Rate limits and replay nonces are per process; both reset when the gateway process restarts and are not shared across instances |
+| Persistent ledger restart | Reloading a JSONL ledger requires the same signing key; starting with a new random key fails verification. The signing key must be persisted and protected separately |
+
+## Limitations
+
+This demonstration does not distribute keys, credentials, or revocation updates across machines. Its in-memory nonce and revocation state is suitable for a prototype, not a multi-instance production deployment. The ledger defaults to in-memory storage; optional JSONL persistence requires the original signing key to reload and verify the file. Restarting without that key fails verification, so deployments must persist and protect the key separately. The ledger can detect edits when its signing key and a published head remain trusted; an attacker controlling both the process and signing key can create a replacement chain. The gateway enforces declared permissions but cannot judge intent or stop misuse inside those permissions. Scenario impact values are illustrative assumptions, not observed losses; hospital harm or fine estimates are reported separately from monetary totals.
 
 ## Getting Started
 
 ### Prerequisites
 
-- Python 3.9+
+- Python 3.11+
 - `pip`
 
 ### Installation
 
 ```bash
-git clone <your-repo-url>
-cd <repo-folder>
+git clone https://github.com/ujwalismgadchandur-debug/EDI.git
+cd EDI
+```
 
-# optional but recommended
-python -m venv venv
-source venv/bin/activate    # Windows: venv\Scripts\activate
+Create and install into a virtual environment. Run the commands for your shell.
 
-pip install -r requirements.txt
+**Windows PowerShell:**
+
+```powershell
+py -3.11 -m venv .venv
+.venv\Scripts\python.exe -m pip install -r requirements.txt
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe demo.py
+.venv\Scripts\streamlit.exe run app.py
+```
+
+**Linux or macOS:**
+
+```bash
+python3.11 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m pytest -q
+.venv/bin/python demo.py
+.venv/bin/streamlit run app.py
 ```
 
 ## Usage

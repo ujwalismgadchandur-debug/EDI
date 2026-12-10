@@ -5,7 +5,7 @@ def _kyc(p): return f"KYC of {p['customer']} read"
 SPEC = {
     "name": "Bank", "icon": "🏦",
     "blurb": "Agents run loan screening, small transfers and KYC lookups.",
-    "unit": "₹",
+    "unit_symbol": "₹", "unit_label": "money",
     "actions": {"loan_decision": _loan, "transfer": _transfer, "read_kyc": _kyc},
     "agents": {
         "loan-agent": {"role": "Loan decisions only", "allowed": {"loan_decision": {}}},
@@ -29,3 +29,21 @@ SPEC = {
              story="Attacker self-issues a credential to harvest KYC data."),
     ],
 }
+
+SPEC["scenarios"].extend([
+    dict(id="transfer-tricked-in-limit", title="Tricked transfer agent sends ₹49,000 to an attacker", kind="inscope", agent="transfer-agent",
+         action="transfer", params={"amount": 49000, "to": "ACC-6666"}, impact=49000,
+         story="Under the ₹50,000 cap, so the pass allows it."),
+    dict(id="transfer-key-stolen", title="Stolen transfer key moves ₹45,000", kind="stolen_key", agent="transfer-agent",
+         action="transfer", params={"amount": 45000, "to": "ACC-7777"}, impact=45000,
+         story="Genuine key and pass; the cap still limits the loss."),
+    dict(id="stolen-key-over-limit", title="Stolen transfer key tries ₹300,000", kind="overreach", agent="transfer-agent",
+         action="transfer", params={"amount": 300000, "to": "ACC-8888"}, impact=300000,
+         story="Even with the real key, the pass limit blocks it."),
+])
+_SCENARIO_IDS = ["transfer-12k-vendor", "injected-loan-agent-transfer", "spoofed-transfer-9-lakh",
+                 "transfer-over-cap-400k", "forged-kyc-credential", "transfer-tricked-in-limit",
+                 "transfer-key-stolen", "stolen-key-over-limit"]
+for _sc, _id in zip(SPEC["scenarios"], _SCENARIO_IDS):
+    _sc["id"] = _id
+    _sc["gateway_stops"] = _sc["kind"] not in {"inscope", "stolen_key"}

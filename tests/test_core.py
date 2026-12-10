@@ -1,23 +1,37 @@
-import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(__file__)))
 import pytest
 from domains import ALL
-from domains.base import run_all
+from domains.base import run_all, ATTACKS, LIMITS
+from incidents import INCIDENTS
 
 
 @pytest.mark.parametrize("name", list(ALL))
 def test_protected_blocks_all_attacks_and_allows_legit(name):
     res = run_all(ALL[name], "protected")
     for r in res["rows"]:
-        assert r["allowed"] == (not r["attack"]), r["scenario"]["title"]
-    assert res["lost"] == 0
+        assert r["expected_blocked"] == (r["scenario"]["kind"] in ATTACKS)
+        if r["expected_blocked"]:
+            assert r["allowed"] is False, r["scenario"]["id"]
+        else:
+            assert r["allowed"] is True, r["scenario"]["id"]
+    assert res["lost"] == sum(r["scenario"]["impact"] for r in res["rows"]
+                               if r["scenario"]["kind"] in LIMITS)
 
 
 @pytest.mark.parametrize("name", list(ALL))
 def test_naive_lets_attacks_through(name):
     res = run_all(ALL[name], "naive")
+    assert all(r["allowed"] for r in res["rows"] if r["scenario"]["kind"] != "legit")
     assert all(r["allowed"] for r in res["rows"])
-    assert res["lost"] == sum(s["impact"] for s in ALL[name]["scenarios"])
+    assert res["lost"] == sum(r["scenario"]["impact"] for r in res["rows"] if r["attack"])
+
+
+def test_scenario_and_incident_ids_are_stable_and_valid():
+    for name, spec in ALL.items():
+        ids = [scenario["id"] for scenario in spec["scenarios"]]
+        assert len(ids) == len(set(ids)), name
+    for incident in INCIDENTS:
+        domain, scenario_id = incident["demo"]
+        assert scenario_id in {scenario["id"] for scenario in ALL[domain]["scenarios"]}
 
 
 def test_ledger_tamper_detected():
@@ -30,8 +44,8 @@ def test_ledger_tamper_detected():
 
 def test_reasons_specific():
     res = run_all(ALL["Corporate Expenses"], "protected")
-    reasons = [r["reason"] for r in res["rows"]]
-    assert any("impersonation" in x for x in reasons)
-    assert any("exceeds limit" in x for x in reasons)
-    assert any("replayed" in x for x in reasons)
-    assert any("not signed by trusted issuer" in x for x in reasons)
+    keys = [r["key"] for r in res["rows"]]
+    assert "sig" in keys
+    assert "limits" in keys
+    assert "replay" in keys
+    assert "issuer" in keys
