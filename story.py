@@ -2,6 +2,7 @@
 import html
 import json
 import time
+
 import ui
 
 e = html.escape
@@ -126,12 +127,18 @@ def _limit(k, v, unit):
     return {"max": f"{param} up to {v}", "min": f"{param} at least {v}"}.get(kind, f"{k} = {v}")
 
 
+def ui_short(h):
+    h = str(h)
+    return h if len(h) <= 17 else f"{h[:10]}...{h[-6:]}"
+
+
 def _row(label, value, hint):
     return (f'<div class="kv"><div class="k">{e(label)}</div><div class="v">{value}</div>'
             f'<div class="h">{e(hint)}</div></div>')
 
 
-def panels(req, unit=""):
+def parts(req, unit=""):
+    """Return (sent_rows, pass_rows, raw_json) as html strings."""
     unit = "\u20b9" if str(unit).startswith("\u20b9") else ""
     cred = req["credential"]["body"]
     left = round((cred["expires_at"] - time.time()) / 60)
@@ -148,14 +155,20 @@ def panels(req, unit=""):
     shown = (_row("Pass number", f"<code>{e(cred['credential_id'])}</code>", "Identifies this pass, so it can be cancelled if needed.")
              + _row("Belongs to", f"<code>{e(cred['agent_id'])}</code>", "The agent this pass was issued to.")
              + _row("Allowed to do", allowed, "What this agent may do and its limits. Anything else is refused.")
+             + _row("Agent's public key", f"<code>{e(ui_short(req['credential']['body']['public_key']))}</code>", "Written in the pass. The gateway uses it to check the request's signature. It is not secret.")
              + _row("Valid for", e(life), "Passes expire. An old pass stops working.")
              + _row("Issuer's signature", f"<code>{e(req['credential']['issuer_sig'][:20])}...</code>", "Proves the trusted issuer made this pass. A pass made by anyone else fails."))
     j = lambda o: e(json.dumps(o, indent=1, ensure_ascii=False, default=str))
     full = {"request": {k: v for k, v in req.items() if k != "credential"}, "pass": req["credential"]}
+    return sent, shown, j(full)
+
+
+def panels(req, unit=""):
+    sent, shown, full = parts(req, unit)
     return (RAW_CSS
             + '<div class="raw"><b>1. What the agent sent</b><div class="sub">Every request carries these five things.</div>' + sent + '</div>'
             + '<div class="raw"><b>2. The pass it showed</b><div class="sub">Issued earlier by the trusted authority. The gateway compares the request against it.</div>' + shown + '</div>'
-            + f'<details class="raw"><summary>Show the raw data (for the technical reviewer)</summary><pre>{j(full)}</pre></details>')
+            + f'<details class="raw"><summary>Show the raw data (for the technical reviewer)</summary><pre>{full}</pre></details>')
 
 
 RAW_CSS = """<style>
@@ -168,7 +181,6 @@ details.raw summary{cursor:pointer;color:var(--muted,#b9aab0);font-size:.86rem}
 </style>"""
 
 
-
 # Makes the Real incidents banner timeline full width so the names never overlap
 BANNER_FIX = """<style>
 .tb:has(.tl){grid-template-columns:1fr!important;gap:22px}
@@ -178,23 +190,60 @@ BANNER_FIX = """<style>
 </style>"""
 
 
-def realworld():
-    rows = [
-        ("Issuer signs a pass", "Microsoft Entra Agent ID, an OAuth server, Visa/Mastercard key directories"),
-        ("Agent key signs every request", "Web Bot Auth: HTTP Message Signatures with Ed25519 (IETF draft)"),
-        ("Limits on the pass", "OAuth scopes (MCP authorization), AP2 payment mandates with budgets"),
-        ("Gateway", "Cloudflare or a merchant verifying signatures, an MCP server checking tokens"),
-        ("One-time number (nonce)", "The nonce and expiry in Web Bot Auth signatures"),
-        ("Hash-chained ledger", "Signed audit logs in identity platforms"),
-    ]
-    body = "".join(f"<tr><td><b>{e(a)}</b></td><td>{e(b)}</td></tr>" for a, b in rows)
-    return """<style>.rw{width:100%;border-collapse:collapse;margin:6px 0 10px;font-size:.9rem}
-.rw td,.rw th{border:1px solid var(--line,#3a1f2b);padding:8px 12px;text-align:left;color:#e9dde1;vertical-align:top}
-.rw th{background:rgba(224,75,99,.14);color:#fff}</style>
-<div class="sh">How this compares to the real world</div>
-<div class="big">The same idea is being built by the big players</div>
-<p class="lead">Cloudflare, Visa, Mastercard, Google and Microsoft are all building ways to prove which AI agent is calling and what it may do.
-Our prototype shows the same pattern end to end, in a small system you can try.</p>
-<table class="rw"><tr><th>Our project</th><th>In real deployments</th></tr>""" + body + """</table>
-<div class="lim"><b>Be clear about what is ours:</b> the signing idea is not new. Our contribution is a working demo of the full flow across
-five domains, with a protection on/off comparison and a tamper-evident ledger. Some of these real systems are still being rolled out.</div>"""
+# Request explorer: one list on the left, everything about the picked request on the right
+EXPLORER_CSS = """<style>
+.xh{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:2px 0 4px}
+.xh .tt{font-size:1.2rem;font-weight:700;color:#fff}
+.chip{font-size:.74rem;letter-spacing:.1em;text-transform:uppercase;font-weight:800;padding:4px 10px;border-radius:999px;border:1px solid}
+.chip.good{color:#34D399;border-color:#34D399;background:rgba(52,211,153,.10)}
+.chip.bad{color:#FB7185;border-color:#FB7185;background:rgba(251,113,133,.10)}
+.chip.neutral{color:#D5DBE3;border-color:#64748B;background:rgba(100,116,139,.12)}
+.chip.warn{color:#FBBF24;border-color:#FBBF24;background:rgba(251,191,36,.10)}
+.xs{color:var(--muted,#b9aab0);font-size:.9rem;margin:2px 0}
+.xw{font-size:.88rem;margin:6px 0 10px;font-weight:600}
+.xw.good{color:#34D399}.xw.bad{color:#FB7185}.xw.neutral{color:#D5DBE3}.xw.warn{color:#FBBF24}
+.xrow{display:flex;gap:18px;flex-wrap:wrap;margin:2px 0 4px}
+.xcmp{display:flex;gap:8px;align-items:center}
+.xcmp i{font-style:normal;color:var(--muted,#b9aab0);font-size:.84rem}
+.xl{color:var(--muted,#b9aab0);font-size:.8rem;line-height:1.7;margin-top:6px}
+</style>"""
+
+
+def verdict(row):
+    """(css class, short label, marker for the list) for one result row."""
+    allowed, attack = row["allowed"], row["attack"]
+    if attack and allowed:
+        return "bad", "Got through", "\U0001F534"
+    if attack:
+        return "good", "Blocked", "\U0001F7E2"
+    if allowed:
+        return "neutral", "Allowed", "\u26AA"
+    return "warn", "Wrongly blocked", "\U0001F7E1"
+
+
+def explorer_header(row, protected):
+    sc = row["scenario"]
+    cls, label, _ = verdict(row)
+    limit = (' This is outside what the gateway can stop.'
+             if protected and not sc.get("gateway_stops", True) else "")
+    return (f'<div class="xh"><span class="tt">{e(sc["title"])}</span>'
+            f'<span class="chip {cls}">{e(label)}</span></div>'
+            f'<div class="xs">{e(sc["story"])}</div>'
+            f'<div class="xw {cls}">{"Allowed" if row["allowed"] else "Blocked"}: {e(row["reason"])}.{e(limit)}</div>')
+
+
+EXPLORER_LEGEND = ('<div class="xl">\U0001F7E2 attack blocked &nbsp; \U0001F534 attack got through &nbsp; '
+                   '\u26AA normal request allowed</div>')
+
+
+def compare_chips(naive_allowed, protected_allowed, attack):
+    """Same request, both systems, as two small chips."""
+    def chip(label, allowed):
+        if attack:
+            cls = "bad" if allowed else "good"
+        else:
+            cls = "neutral" if allowed else "warn"
+        return (f'<span class="xcmp"><i>{e(label)}</i>'
+                f'<span class="chip {cls}">{"Allowed" if allowed else "Blocked"}</span></span>')
+    return ('<div class="xrow">' + chip("Without protection", naive_allowed)
+            + chip("With protection", protected_allowed) + '</div>')
