@@ -28,7 +28,8 @@ class Gateway:
         return hashlib.sha256(raw).hexdigest()
 
     def __init__(self, issuer_public_hex, is_revoked, ledger_key, backend_actions, whitelist,
-                 mode="protected", domain="", anchor=None, anchor_interval=50):
+                 mode="protected", domain="", anchor=None, anchor_interval=50, store=None):
+        self.store = store
         self.issuer_public_hex = issuer_public_hex
         self.is_revoked = is_revoked
         self.actions = dict(backend_actions)
@@ -259,13 +260,15 @@ class Gateway:
         cap = constraints.get("max_calls_per_minute") if isinstance(constraints, dict) else None
         rate_key = (body["credential_id"], req["action"])
         with self.nonce_lock:
-            if pair in self.seen_nonces:
+            if pair in self.seen_nonces or (self.store is not None and self.store.nonce_seen(*pair)):
                 return False, "replayed request (nonce reused)", "replay"
             if cap is not None and (isinstance(cap, bool) or not isinstance(cap, int) or cap < 1):
                 return False, "invalid max_calls_per_minute constraint", "limits"
             calls = self._call_times.setdefault(rate_key, deque())
             if cap is not None and len(calls) >= cap:
                 return False, "max_calls_per_minute exceeded", "limits"
+            if self.store is not None and not self.store.use_nonce(pair[0], pair[1], now):
+                return False, "replayed request (nonce reused)", "replay"
             self.seen_nonces[pair] = now
             calls.append(now)
         return True, "reserved", None
@@ -305,6 +308,8 @@ class Gateway:
         with self.nonce_lock:
             self.seen_nonces = {k: v for k, v in self.seen_nonces.items()
                                 if now - v <= 2 * FRESHNESS_WINDOW + 5}
+            if self.store is not None:
+                self.store.prune_nonces(2 * FRESHNESS_WINDOW + 5)
             for rate_key, timestamps in list(self._call_times.items()):
                 while timestamps and now - timestamps[0] >= 60:
                     timestamps.popleft()

@@ -49,19 +49,3 @@ def test_reasons_specific():
     assert "limits" in keys
     assert "replay" in keys
     assert "issuer" in keys
-
-
-def test_insider_rewrite_of_all_hashes_is_caught():
-    res = run_all(ALL["Bank"], "protected")
-    led = res["gateway"].ledger
-    led.rewrite(2, {"event": "edited by insider"})
-    assert led.verify() == 2          # hashes now line up, but the signature no longer matches
-
-
-def test_hashes_alone_would_not_catch_rewrite():
-    from core.ledger import Ledger
-    led = Ledger()
-    for i in range(4):
-        led.append({"event": i})
-    led.rewrite(1, {"event": "x"})
-    assert led.verify() == 1

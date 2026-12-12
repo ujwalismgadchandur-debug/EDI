@@ -5,9 +5,10 @@ from .keys import KeyPair, verify
 
 
 class Issuer:
-    def __init__(self):
+    def __init__(self, store=None):
         self.keys = KeyPair()
-        self.revoked = set()
+        self.store = store
+        self.revoked = set(store.revoked_ids()) if store is not None else set()
 
     @property
     def public_hex(self):
@@ -29,10 +30,15 @@ class Issuer:
             "issuer": self.public_hex,
             "kid": self.public_hex,
         }
-        return {"body": body, "issuer_sig": self.keys.sign(body, "T-cred-v1")}
+        cred = {"body": body, "issuer_sig": self.keys.sign(body, "T-cred-v1")}
+        if self.store is not None:
+            self.store.save_credential(cred)
+        return cred
 
     def revoke(self, credential_id):
         self.revoked.add(credential_id)
+        if self.store is not None:
+            self.store.revoke(credential_id)
 
 
 def credential_signature_valid(cred, issuer_pub_hex):

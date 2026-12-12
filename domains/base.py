@@ -12,9 +12,10 @@ LIMITS = {"inscope", "stolen_key"}
 
 
 class World:
-    def __init__(self, spec):
+    def __init__(self, spec, store=None):
         self.spec = spec
-        self.issuer = Issuer()
+        self.store = store
+        self.issuer = Issuer(store)
         self.gateway_key = KeyPair()
         self.keys = {a: KeyPair() for a in spec["agents"]}
         self.creds = {
@@ -26,7 +27,7 @@ class World:
                        is_revoked=self.issuer.revoked.__contains__, ledger_key=self.gateway_key,
                        backend_actions=self.spec["actions"], whitelist=self.spec["agents"].keys(),
                        mode=mode, domain=self.spec["name"], anchor=anchor,
-                       anchor_interval=anchor_interval)
+                       anchor_interval=anchor_interval, store=self.store)
 
     def _sign(self, keys, agent, cred, action, params):
         body = {"agent_id": agent, "credential_id": cred["body"]["credential_id"],
